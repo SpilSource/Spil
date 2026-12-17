@@ -1,0 +1,12 @@
+[package]
+name = "spil-connectors"
+description = "Built-in connectors: OBS (agent-side) and Home Assistant, webhook, Wake-on-LAN (hub-side)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

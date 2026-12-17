@@ -1,0 +1,13 @@
+[package]
+name = "spil-platform-macos"
+description = "macOS platform backend (compile-only stub in v1)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+spil-platform.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,54 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+spil-protocol = { path = "crates/spil-protocol" }
+spil-model = { path = "crates/spil-model" }
+spil-hub = { path = "crates/spil-hub" }
+spil-platform = { path = "crates/spil-platform" }
+spil-platform-linux = { path = "crates/spil-platform-linux" }
+spil-platform-windows = { path = "crates/spil-platform-windows" }
+spil-platform-macos = { path = "crates/spil-platform-macos" }
+
+anyhow = "1.0.105"
+axum = "0.8.9"
+clap = { version = "4.6.10", features = ["derive"] }
+http-body-util = "0.1.5"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+rovo = "0.4.21"
+schemars = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde-saphyr = "3.1.0"
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tower = { version = "0.5.3", features = ["util"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+ts-rs = { version = "12.0.1", features = ["serde-json-impl", "no-serde-warnings"] }
+url = "2.5.9"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+panic = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

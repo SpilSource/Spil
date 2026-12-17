@@ -1,0 +1,80 @@
+# Decisions
+
+Choices made where the spec was ambiguous or left room. Newest milestone last. Each entry: decision, then why.
+
+## Milestone 0
+
+### Toolchain and layout
+
+- **`xtask` crate added to the layout** (`cargo xtask codegen [--check]`). Codegen (TS types, JSON Schemas) needs to run the Rust types; an xtask keeps that out of `build.rs` and out of the shipped crates. Deviation from the spec's repo layout.
+- **Generated outputs are committed.** TS goes to `web/src/lib/gen/`, JSON Schemas to `schemas/`. CI runs `cargo xtask codegen --check` and fails on drift, so the frontend builds without a Rust toolchain and reviews show wire-type changes.
+- **Release profile:** thin LTO, one codegen unit, stripped symbols. Small agent binaries matter more than release build time.
+
+### Dependencies
+
+All dependencies are pinned to the latest release as of 2026-12-17.
+
+- **YAML: `serde-saphyr`.** `serde_yaml` is deprecated, `serde_yml` is unmaintained, and `serde_yaml_ng`/`serde_norway` have had no release since 2024. serde-saphyr is actively released and built on a maintained YAML 1.2 parser.
+- **TS generation: `ts-rs`** over specta. specta 2 is still a release candidate; ts-rs 12 is stable and covers serde attributes we use.
+- **`u64` maps to TS `number`** (`with_large_int("number")`). Sequence numbers and timestamps stay below 2^53 in practice; `bigint` would make every consumer awkward.
+- **PAKE: `spake2`** (RustCrypto). `cpace` has not been released since 2020.
+- **HTTP API: `rovo`** on axum. It generates OpenAPI from doc comments.
+- **Two schemars versions on purpose.** rovo builds on aide, which uses schemars 0.9, so hub HTTP DTOs derive `rovo::schemars::JsonSchema`. Config, protocol and MCP schemas use schemars 1.x, which rmcp and the YAML editor schemas need. A type exposed both ways derives both.
+
+### Security
+
+- **Browser sessions use `session-guard`** from M3: rotating opaque tokens, reuse detection, step-up. It has no SQLite store, so the hub implements its store trait on its own SQLite database. IP and geo risk signals are noise on a LAN, so they run in Shadow mode or are turned off. Agents authenticate with mTLS. MCP clients use scoped bearer tokens and skip session-guard via `bypass_when`.
+- **Post-quantum by default where it is available now:**
+  - **Update signatures (M11):** Minisign with **SLH-DSA-SHA2-128s**. CI signs with the `minisign` crate; agents verify with `minisign-verify` (no dependencies). SLH-DSA is hash-based, so we use it alone rather than as a hybrid with a classical signature.
+  - **TLS:** rustls with the aws-lc-rs provider, preferring **X25519MLKEM768** hybrid key exchange.
+  - **Certificates:** Ed25519 for now. Authentication cannot be harvested now and broken later, so it is less urgent. We move to ML-DSA once rustls supports it.
+  - **Pairing:** SPAKE2 runs inside the post-quantum TLS channel and is bound to it with the TLS exporter and the certificate fingerprint.
+  - **Secrets at rest:** XChaCha20-Poly1305 with 256-bit keys.
+- **Asset sources (URL/path)** are designed in [design/asset-sources.md](design/asset-sources.md); the user approved it on 2026-12-17. In short:
+  - Config may reference `url:` or `path:`, but only content hashes are ever used at runtime.
+  - `apply` resolves references into a committed `assets.lock.yaml`, and the blobs are vendored in git.
+  - Fetch policy is a hub-local setting, never config. Defaults: public https only; each new host approved once; LAN and plain http need an explicit allowance; metadata and loopback addresses are always blocked.
+  - SVG is only ever served rasterized.
+  - Refreshing is explicit.
+  - MCP edits are limited to hosts already approved.
+  - Agent-local file paths are not an asset source in v1.
+
+### Platform
+
+- **Platform traits are synchronous and dyn-compatible** (`Send + Sync`). agent-core calls them through `spawn_blocking`; long-running work (tray, focus watching) uses callbacks or handles. OS APIs are blocking anyway, and async traits would make dyn dispatch and per-OS implementations harder.
+- **`Shell` returns a `std::process::Command`** and the caller runs it, so execution, timeouts and output capture live in one place in agent-core.
+- **`spil-platform` provides a generic `Unsupported` implementation.** The macOS stub is that implementation. Linux and Windows get real `Paths` and `Shell` in M0, and the rest in M2.
+- **`Platform` is a bundle of trait objects** built as `Platform::unsupported().with_shell(..).with_paths(..)`. `capabilities()` lists only the slots filled with a real implementation, and that is what `spil-agent capabilities` prints.
+- **Directories.** Linux follows XDG, ignoring empty or relative values; logs go to `$XDG_STATE_HOME/spil/log`. Windows puts config in `%APPDATA%\spil` (roams) and data, cache and logs in `%LOCALAPPDATA%\spil\{data,cache,log}`. With no usable base directory, `Paths` returns `Unavailable` instead of guessing.
+- **Volume is an `f32` in `0.0..=1.0`;** out-of-range values (NaN included) are `InvalidArgument`. Focus watching returns a drop-to-cancel `Subscription`.
+- **`spil-connectors` is a single crate** with a feature per connector. OBS runs agent-side; Home Assistant, webhook and Wake-on-LAN run hub-side.
+
+### Hub
+
+- **Default bind is `127.0.0.1:7420`.** It is safe by default; exposing it on the LAN is an explicit choice (`--bind 0.0.0.0:7420` or `SPIL_BIND`).
+- **OpenAPI is served at `/api/openapi.json`** (and `.yaml`), generated by rovo.
+- **The CLI defaults to `http://127.0.0.1:7420`,** matching the hub's default bind, until the hub serves TLS.
+
+### Config model: conditions
+
+- **Kleene three-valued logic.** `all([])` is True and `any([])` is False.
+- **An `Unknown` state makes every operator unknown, `exists` included.** A connector being offline must never look like "absent".
+- **A key that is absent but known reads as JSON null.** So `exists: false` is True and `eq: null` matches.
+- **Numbers compare as f64, and `eq`/`ne`/`in` normalize numbers** (`1 == 1.0`).
+- **An ordering operator on a non-number is False**, not Unknown. The state is known; it just doesn't satisfy the comparison.
+- **Only True activates a binding or context.**
+
+### Config model: shapes
+
+- **Conditions are a recursive enum with a hand-written deserializer**, so a malformed condition gets a specific error instead of serde's "no variant matched".
+- **Ids** match `^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$`, at most 128 characters.
+- **A bare string `icon` is always asset shorthand;** glyphs are written `{glyph: name}`.
+- **`dock` is a `PageId`.** Placements are 1×1 for now.
+- **Mirror types for schema and TS** where the serde shape differs from the Rust type, so the generated JSON Schema and TS match the YAML users write.
+- **One validated `AssetHash`, in `spil-protocol`** (`sha256:` plus 64 lowercase hex digits). `spil-model` re-exports it and maps `InvalidAssetHash` to `AssetRefError::BadHash`.
+- **`/api/health` reports `protocol_version`** as a plain `u32`, because hub DTOs use rovo's schemars 0.9 and `ProtocolVersion` derives schemars 1.x.
+
+### Frontend
+
+- **TypeScript 6.0.x, not 7.0.** typescript-eslint and svelte-check don't support TS 7.0 yet.
+- **Plain CSS design tokens, no UI kit or Tailwind.** Dark first, one themeable `--accent` with variants derived via `color-mix`.

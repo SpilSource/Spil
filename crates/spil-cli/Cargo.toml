@@ -1,0 +1,25 @@
+[package]
+name = "spil-cli"
+description = "The spil command-line tool: validate, plan, apply, pair, templates and surface tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "spil"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap = { workspace = true, features = ["env"] }
+reqwest.workspace = true
+serde.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

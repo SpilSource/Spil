@@ -1,0 +1,115 @@
+/* Design tokens. Dark-first; light via prefers-color-scheme; override with [data-theme]. */
+:root {
+  color-scheme: dark;
+
+  /* The single themeable accent. Everything else derives from it. */
+  --accent: #7c9cff;
+  --accent-hover: color-mix(in oklab, var(--accent) 85%, white);
+  --accent-active: color-mix(in oklab, var(--accent) 80%, black);
+  --accent-fg: color-mix(in oklab, var(--accent) 12%, black);
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
+
+  /* Surface layers */
+  --surface-0: #0c0e12;
+  --surface-1: #12151b;
+  --surface-2: #181c24;
+  --surface-3: #212630;
+
+  /* Text */
+  --text: #e8eaf0;
+  --text-muted: #9097a6;
+  --muted: #5d6475;
+  --border: #272c37;
+
+  /* Semantic */
+  --positive: #4cc38a;
+  --warning: #e5a54b;
+  --danger: #ef6b73;
+
+  /* Radius */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.5rem;
+
+  /* Spacing scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+
+  /* Typography: system stack, no web fonts */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 2rem;
+  --leading: 1.5;
+
+  /* Focus */
+  --focus-ring: 2px solid var(--accent);
+  --focus-offset: 2px;
+
+  /* Motion */
+  --dur: 150ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Deck buttons: large touch targets */
+  --deck-target: 4rem; /* 64px minimum */
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
+    --accent-fg: color-mix(in oklab, var(--accent) 10%, white);
+    --accent-hover: color-mix(in oklab, var(--accent) 85%, black);
+    --accent-active: color-mix(in oklab, var(--accent) 75%, black);
+    --surface-0: #f5f6f9;
+    --surface-1: #ffffff;
+    --surface-2: #ffffff;
+    --surface-3: #eceef3;
+    --text: #14171f;
+    --text-muted: #565d6e;
+    --muted: #98a0b0;
+    --border: #dde0e8;
+    --positive: #1f8f5c;
+    --warning: #a96b0c;
+    --danger: #cc3a45;
+  }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --accent-fg: color-mix(in oklab, var(--accent) 10%, white);
+  --accent-hover: color-mix(in oklab, var(--accent) 85%, black);
+  --accent-active: color-mix(in oklab, var(--accent) 75%, black);
+  --surface-0: #f5f6f9;
+  --surface-1: #ffffff;
+  --surface-2: #ffffff;
+  --surface-3: #eceef3;
+  --text: #14171f;
+  --text-muted: #565d6e;
+  --muted: #98a0b0;
+  --border: #dde0e8;
+  --positive: #1f8f5c;
+  --warning: #a96b0c;
+  --danger: #cc3a45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0.01ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

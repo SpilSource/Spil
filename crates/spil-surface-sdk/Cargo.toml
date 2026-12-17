@@ -1,0 +1,12 @@
+[package]
+name = "spil-surface-sdk"
+description = "Traits and helpers for writing Spil surfaces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

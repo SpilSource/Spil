@@ -1,0 +1,22 @@
+[package]
+name = "spil-model"
+description = "Spil config model: buttons, pages, profiles, contexts, conditions, validation and schema generation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+spil-protocol.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ts-rs.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+serde-saphyr.workspace = true
+
+[lints]
+workspace = true

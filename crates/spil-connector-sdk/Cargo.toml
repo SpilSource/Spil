@@ -1,0 +1,12 @@
+[package]
+name = "spil-connector-sdk"
+description = "Traits and helpers for writing Spil connectors, in-process or external"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

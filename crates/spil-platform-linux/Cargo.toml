@@ -1,0 +1,13 @@
+[package]
+name = "spil-platform-linux"
+description = "Linux platform backend with pluggable desktop backends (Hyprland first)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+spil-platform.workspace = true
+
+[lints]
+workspace = true
