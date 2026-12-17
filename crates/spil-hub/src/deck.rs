@@ -43,6 +43,10 @@ pub(crate) struct Deck {
 }
 
 impl Deck {
+    pub(crate) fn button_id(index: usize) -> Option<&'static str> {
+        LAYOUT.get(index).map(|(_, key, _, _)| *key)
+    }
+
     pub(crate) fn new() -> Result<Self, DeckError> {
         let mut buttons = Vec::with_capacity(LAYOUT.len());
         let mut entries = BTreeMap::new();

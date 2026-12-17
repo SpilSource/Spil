@@ -1,10 +1,11 @@
+mod pair;
 mod session;
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
-use serde::Serialize;
+use serde::{Serialize, de::DeserializeOwned};
 use spil_agent_core::Agent;
 use spil_platform::TrayStatus;
 use spil_protocol::{
@@ -12,17 +13,66 @@ use spil_protocol::{
     methods::{self, SessionHello},
 };
 use tokio::{
+    io::{AsyncRead, AsyncWrite},
     net::TcpStream,
     sync::Semaphore,
     task::spawn_blocking,
     time::{sleep, timeout},
 };
+use tokio_rustls::{TlsConnector, client::TlsStream};
 use tokio_tungstenite::{
     WebSocketStream, client_async_with_config,
     tungstenite::{Message as Frame, protocol::WebSocketConfig},
 };
 
-type Socket = WebSocketStream<TcpStream>;
+use crate::{cli::Hub, credentials::Credentials};
+
+pub(crate) use pair::pair;
+
+trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Transport for T {}
+type Socket = WebSocketStream<Box<dyn Transport>>;
+
+pub(crate) enum Connection {
+    Local(SocketAddr, SecretString),
+    Paired(Hub, TlsConnector),
+}
+
+impl Connection {
+    pub(crate) fn paired(credentials: Credentials) -> Result<Self> {
+        let config = spil_pki::client_config(
+            &credentials.fingerprint,
+            Some((&credentials.cert, &credentials.key)),
+        )?;
+        Ok(Self::Paired(
+            credentials.hub.parse()?,
+            Arc::new(config).into(),
+        ))
+    }
+
+    fn credential(&self) -> Credential {
+        match self {
+            Self::Local(_, token) => Credential::Bearer {
+                token: token.clone(),
+            },
+            Self::Paired(..) => Credential::ClientCertificate,
+        }
+    }
+
+    async fn open(&self) -> Result<Socket> {
+        match self {
+            Self::Local(addr, _) => {
+                let tcp = TcpStream::connect(addr).await?;
+                tcp.set_nodelay(true)?;
+                upgrade(format!("ws://{addr}/agent"), Box::new(tcp)).await
+            }
+            Self::Paired(hub, connector) => {
+                let stream = tls(hub, connector).await?;
+                upgrade(format!("wss://{}/agent", hub.address), Box::new(stream)).await
+            }
+        }
+    }
+}
 
 const INITIAL_BACKOFF: Duration = Duration::from_millis(500);
 const MAX_BACKOFF: Duration = Duration::from_secs(10);
@@ -36,12 +86,7 @@ struct Workers {
     poll: Arc<Semaphore>,
 }
 
-pub(crate) async fn run(
-    agent: Agent,
-    hub: SocketAddr,
-    machine: String,
-    token: SecretString,
-) -> Result<()> {
+pub(crate) async fn run(agent: Agent, hub: Connection, machine: String) -> Result<()> {
     let core = agent.clone();
     let capabilities = spawn_blocking(move || {
         core.set_status(TrayStatus::Offline);
@@ -54,7 +99,7 @@ pub(crate) async fn run(
         protocol_version: PROTOCOL_VERSION,
         node_version: env!("CARGO_PKG_VERSION").into(),
         capabilities,
-        credential: Some(Credential::Bearer { token }),
+        credential: Some(hub.credential()),
     };
     let workers = Workers {
         agent: agent.clone(),
@@ -67,7 +112,7 @@ pub(crate) async fn run(
     loop {
         let connection = tokio::select! {
             result = &mut stop => return result,
-            result = timeout(Duration::from_secs(10), connect(hub, &hello)) => result,
+            result = timeout(Duration::from_secs(10), connect(&hub, &hello)) => result,
         };
         if let Ok(Ok(mut socket)) = connection {
             backoff = INITIAL_BACKOFF;
@@ -121,14 +166,22 @@ async fn shutdown(agent: Agent) -> Result<()> {
     }
 }
 
-async fn connect(hub: SocketAddr, hello: &Hello) -> Result<Socket> {
-    let tcp = TcpStream::connect(hub).await?;
+async fn tls(hub: &Hub, connector: &TlsConnector) -> Result<TlsStream<TcpStream>> {
+    let tcp = TcpStream::connect(&hub.address).await?;
     tcp.set_nodelay(true)?;
+    Ok(connector.connect(hub.name.clone(), tcp).await?)
+}
+
+async fn upgrade(url: String, stream: Box<dyn Transport>) -> Result<Socket> {
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_FRAME))
         .max_frame_size(Some(MAX_FRAME));
-    let (mut socket, _) =
-        client_async_with_config(format!("ws://{hub}/agent"), tcp, Some(config)).await?;
+    let (socket, _) = client_async_with_config(url, stream, Some(config)).await?;
+    Ok(socket)
+}
+
+async fn connect(hub: &Connection, hello: &Hello) -> Result<Socket> {
+    let mut socket = hub.open().await?;
     let id = RequestId::Number(1);
     let request = methods::request::<SessionHello>(id.clone(), hello)?;
     send(&mut socket, &request).await?;
@@ -146,7 +199,7 @@ async fn connect(hub: SocketAddr, hello: &Hello) -> Result<Socket> {
     Ok(socket)
 }
 
-async fn receive(socket: &mut Socket) -> Result<Message> {
+async fn receive<T: DeserializeOwned>(socket: &mut Socket) -> Result<T> {
     loop {
         match socket.next().await.context("connection closed")?? {
             Frame::Text(text) => return Ok(serde_json::from_str(&text)?),

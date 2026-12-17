@@ -1,8 +1,14 @@
-# Starting the desktop agent (M2)
+# Starting the desktop agent
+
+For a hub on another computer, [pair with it](pairing.md) and start the agent
+with `run --machine desk --paired`. Use that command for autostart and omit the
+token and local hub steps below. Run in the same user account as pairing.
+
+## Local preview
 
 Run the hub and agent on the **same PC**, in your normal user account. The
-agent opens an outbound WebSocket to `ws://127.0.0.1:7420/agent`. Until pairing
-and TLS arrive in M3, `--hub` accepts only numeric loopback socket addresses,
+agent opens an outbound WebSocket to `ws://127.0.0.1:7420/agent`. In local
+preview mode, `run --hub` accepts only numeric loopback socket addresses,
 such as `127.0.0.1:7420` or `[::1]:7420`. Match the hub's `--bind` if you
 change it. There is no agent port to open.
 

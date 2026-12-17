@@ -12,6 +12,9 @@ pub(crate) struct Cli {
         default_value = "http://127.0.0.1:7420"
     )]
     pub(crate) hub: Url,
+    /// Trust only this verified Spil CA (DER) for HTTPS
+    #[arg(long, global = true, env = "SPIL_CA_CERT")]
+    pub(crate) ca_cert: Option<std::path::PathBuf>,
 
     #[command(subcommand)]
     pub(crate) command: Command,
@@ -89,6 +92,21 @@ mod tests {
             let cli = Cli::try_parse_from(["spil", "version"]).unwrap();
             assert!(matches!(cli.command, Command::Version));
         });
+    }
+
+    #[test]
+    fn private_root_is_an_explicit_cli_option() {
+        assert!(
+            Cli::try_parse_from([
+                "spil",
+                "health",
+                "--hub",
+                "https://spil.local:7420",
+                "--ca-cert",
+                "spil-ca.cer"
+            ])
+            .is_ok()
+        );
     }
 
     #[test]

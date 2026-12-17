@@ -1,9 +1,9 @@
 import { mount } from 'svelte';
-import App from './App.svelte';
+import Root from './Root.svelte';
 import './lib/styles/tokens.css';
 import './lib/styles/base.css';
 
 const target = document.getElementById('app');
 if (!target) throw new Error('Missing #app mount point');
 
-export default mount(App, { target });
+export default mount(Root, { target });

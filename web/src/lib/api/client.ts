@@ -22,6 +22,9 @@ export async function getJson<T>(
   try {
     response = await fetch(path, {
       headers: { Accept: 'application/json' },
+      mode: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
       ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch (e) {

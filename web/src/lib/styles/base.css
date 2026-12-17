@@ -20,6 +20,18 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+#app {
+  display: flex;
+  flex-direction: column;
+  min-height: min(100dvh, 68rem);
+}
+
+@media (orientation: portrait), (width < 45rem) {
+  #app {
+    min-height: min(100dvh, 88rem);
+  }
+}
+
 button {
   appearance: none;
   font: inherit;

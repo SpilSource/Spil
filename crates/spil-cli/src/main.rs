@@ -12,7 +12,16 @@ async fn main() -> Result<()> {
     match cli.command {
         Command::Version => println!("spil {}", env!("CARGO_PKG_VERSION")),
         Command::Health => {
-            let health = hub::fetch_health(&reqwest::Client::new(), &cli.hub).await?;
+            let mut client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+            if let Some(path) = cli.ca_cert {
+                anyhow::ensure!(
+                    cli.hub.scheme() == "https",
+                    "--ca-cert requires an HTTPS hub"
+                );
+                let cert = reqwest::Certificate::from_der(&std::fs::read(path)?)?;
+                client = client.tls_certs_only([cert]);
+            }
+            let health = hub::fetch_health(&client.build()?, &cli.hub).await?;
             println!(
                 "hub {}: {} (version {})",
                 cli.hub, health.status, health.version

@@ -90,7 +90,7 @@ jobs:
           retention-days: 1
 
   browser:
-    name: Two-surface browser test
+    name: Deck, TLS, pairing and passkeys
     runs-on: ubuntu-latest
     defaults:
       run:

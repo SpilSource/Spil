@@ -3,6 +3,7 @@
 pub mod api;
 mod deck;
 mod pc;
+mod security;
 mod session;
 mod state;
 mod store;
@@ -13,6 +14,7 @@ use ts_rs::TS;
 
 pub use deck::DeckError;
 pub use pc::{PcBindings, PcError};
+pub use security::{HubSecurity, SecurityError};
 pub use state::{AppState, HubError};
 pub use store::StoreError;
 
@@ -25,16 +27,18 @@ pub fn app(state: AppState) -> axum::Router {
     let router = axum::Router::new()
         .route("/ws", axum::routing::get(session::upgrade))
         .route("/agent", axum::routing::get(pc::upgrade))
-        .with_state(state)
+        .merge(security::routes())
+        .with_state(state.clone())
         .merge(api);
     #[cfg(feature = "embed-web")]
     let router = router.fallback(web::serve);
-    router
+    router.layer(axum::middleware::from_fn_with_state(state, security::guard))
 }
 
 /// Writes TypeScript definitions of every hub DTO into the configured output directory.
 pub fn export_typescript(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
-    api::HealthResponse::export_all(cfg)
+    api::HealthResponse::export_all(cfg)?;
+    api::devices::export(cfg)
 }
 
 #[cfg(test)]
@@ -79,6 +83,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn local_demo_declares_auth_mode_and_protects_embedded_pages() {
+        let response = app(AppState::open(":memory:").await.unwrap())
+            .oneshot(Request::get("/api/session").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert!(
+            response.headers()["content-security-policy"]
+                .to_str()
+                .unwrap()
+                .contains("frame-ancestors 'none'")
+        );
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+            serde_json::json!({
+                "secured":false, "insecure":false, "device":null,"fingerprint":"","passkeys":false
+            })
+        );
+    }
+
+    #[tokio::test]
     async fn health_returns_ok_with_exact_json() {
         let (status, body) = get("/api/health").await;
         assert_eq!(status, StatusCode::OK);
@@ -116,6 +143,20 @@ mod tests {
         let ts = std::fs::read_to_string(dir.join("HealthResponse.ts")).unwrap();
         assert!(ts.contains("export type HealthResponse"), "{ts}");
         assert!(ts.contains("status: string"), "{ts}");
+        for name in [
+            "SessionInfo",
+            "DeviceInfo",
+            "PairOptions",
+            "PairWindow",
+            "BrowserPair",
+            "DeviceUpdate",
+            "DeviceRevoke",
+            "LoginRequest",
+            "PasskeyStart",
+            "PasskeyFinish",
+        ] {
+            assert!(dir.join(format!("{name}.ts")).is_file(), "missing {name}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

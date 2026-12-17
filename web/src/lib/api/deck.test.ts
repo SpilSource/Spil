@@ -475,6 +475,26 @@ describe('PC deck', () => {
 });
 
 describe('connection lifecycle', () => {
+  it('gates retries on a fresh session and ignores checks completed after close', async () => {
+    const check = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    deck = connectDeck((next) => {
+      view = next;
+    }, check);
+    expect(sockets).toHaveLength(1);
+    expect(check).not.toHaveBeenCalled();
+    latest().close();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(check).toHaveBeenCalledOnce();
+    expect(sockets).toHaveLength(1);
+    expect(view.status).toBe('offline');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sockets).toHaveLength(2);
+    deck.retry();
+    deck.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sockets).toHaveLength(2);
+  });
+
   it('backs off after failures, caps the delay, and resets after a full sync', () => {
     const ws = synced();
     ws.close();

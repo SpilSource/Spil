@@ -33,10 +33,16 @@ pub enum PcError {
 
 #[derive(Debug)]
 pub(crate) struct Pc {
-    token: SecretString,
+    token: Option<SecretString>,
     pub(crate) bindings: PcBindings,
     group: MachineGroup,
     registry: Mutex<Registry>,
+}
+
+impl Pc {
+    pub(crate) fn members(&self) -> &[String] {
+        &self.group.members
+    }
 }
 
 #[derive(Debug)]
@@ -72,7 +78,7 @@ impl std::fmt::Debug for Pending {
 impl AppState {
     /// Opt in to a local PC group. The listener must be bound to loopback.
     pub fn with_pc(
-        mut self,
+        self,
         members: Vec<String>,
         token: SecretString,
         bindings: PcBindings,
@@ -82,6 +88,23 @@ impl AppState {
         {
             return Err(PcError::Token);
         }
+        self.pc_group(members, Some(token), bindings)
+    }
+
+    pub fn with_paired_pc(
+        self,
+        members: Vec<String>,
+        bindings: PcBindings,
+    ) -> Result<Self, PcError> {
+        self.pc_group(members, None, bindings)
+    }
+
+    fn pc_group(
+        mut self,
+        members: Vec<String>,
+        token: Option<SecretString>,
+        bindings: PcBindings,
+    ) -> Result<Self, PcError> {
         if !(1..=32).contains(&members.len())
             || members.iter().collect::<HashSet<_>>().len() != members.len()
             || members.iter().any(|name| {

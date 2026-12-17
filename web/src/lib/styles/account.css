@@ -1,0 +1,145 @@
+.account {
+  --inset: clamp(1rem, 3.2vmin, 2rem);
+  overflow-wrap: anywhere;
+}
+
+.account.centered {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  margin: auto;
+  max-width: 29rem;
+  min-height: 92dvh;
+  padding: var(--inset);
+  text-align: center;
+}
+
+.account :is(h1, h2, p, dl, dd, fieldset) {
+  margin: 0;
+}
+
+.account h1,
+.account h2 {
+  font-size: clamp(1.625rem, 4vmin, 2rem);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+
+.account h2 {
+  font-size: var(--text-lg);
+}
+
+.account :is(p, dt) {
+  color: var(--text-muted);
+}
+
+.account [role='alert'] {
+  color: light-dark(var(--failure), var(--danger));
+}
+
+.account .panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-1);
+  padding: var(--inset);
+}
+
+.account .stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.account .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.account .spread {
+  justify-content: space-between;
+}
+
+.account label,
+.account legend {
+  font-weight: 600;
+}
+
+.account input:not([type='checkbox'], [type='radio']) {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-0);
+  color: var(--text);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: 450;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 2.875rem;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 600;
+  text-decoration: none;
+  touch-action: manipulation;
+  transition:
+    background var(--dur),
+    transform var(--dur) var(--ease);
+}
+
+.action.quiet {
+  color: var(--text-muted);
+  background: none;
+  border-color: transparent;
+}
+
+.action.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: transparent;
+}
+
+.action.danger {
+  color: light-dark(var(--failure), var(--danger));
+}
+
+.action.destructive {
+  background: var(--failure);
+  color: white;
+  border-color: transparent;
+}
+
+.action:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+@media (hover: hover) {
+  .action:not(:disabled):hover {
+    background: var(--surface-3);
+  }
+  .action.primary:not(:disabled):hover {
+    background: var(--accent-hover);
+  }
+  .action.destructive:not(:disabled):hover {
+    background: color-mix(in oklab, var(--failure) 80%, black);
+  }
+}
+
+.action:active:not(:disabled) {
+  transform: scale(0.97);
+}

@@ -1,4 +1,4 @@
-# Handoff: Milestone 2 verified
+# Handoff: Milestone 3
 
 State as of 2026-12-17. Read this first, then `docs/decisions.md` (why things are the way they are), `docs/followups.md` (known gaps) and `docs/design/asset-sources.md` (approved asset design).
 
@@ -23,13 +23,15 @@ State as of 2026-12-17. Read this first, then `docs/decisions.md` (why things ar
 | `crates/spil-platform-{linux,windows,macos}` | Linux and Windows: desktop media, volume, input, focus, tray, notifications, paths and shell. macOS: Unsupported by design. |
 | `crates/spil-hub` | `/api/health`, `/api/openapi.json`, `/ws`, demo connector, authoritative state and SQLite journal. `--bind` / `SPIL_BIND` default `127.0.0.1:7420`, `--database` default `spil.db`. `embed-web` serves the built deck. |
 | `crates/spil-agent`, `spil-agent-core` | `capabilities [--json]`, `run --machine desk`, outbound connection, local approval, dispatch and state. |
+| `crates/spil-pki`, `spil-discovery`, `spil-pair` | Hub CA and pinned TLS, DNS-SD, channel-bound SPAKE2 with key confirmation. |
+| `crates/spil-auth`, `spil-vault` | SQLite session-guard store, admin password, WebAuthn and encrypted hub secrets. |
 | `crates/spil-cli` | `spil [--hub URL] health\|version`. |
 | `crates/spil-connector-sdk`, `spil-connectors`, `spil-surface-sdk` | Empty skeletons (doc line only), filled in by later milestones. |
 | `xtask` | `cargo +stable xtask codegen [--check]` generates and verifies the TS contracts and six JSON Schemas. |
 | `web/` | Svelte 5 + Vite + strict TS. Responsive Studio deck, WebSocket client, Vitest, Playwright and a strict gzipped JS+CSS budget below 250 KB. |
 | `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, codegen drift, Rust tests, six-target builds embedding one Vite artifact, frontend checks and Playwright. |
 
-## M2 review
+## M3 review
 
 The [quickstart](../README.md) covers all three binaries, the web UI, generation and checks.
 The [progress log](progress.md) records verification and implementation commits.
@@ -37,9 +39,11 @@ Try pressing a key with two browser tabs open, closing and reopening a tab, then
 restarting the hub against the same SQLite file. State and hub identity persist.
 
 The [agent guide](agent-startup.md) covers user-session startup, optional PC
-controls and local policy. `/?deck=pc` selects the `pc` stream. `/agent` is
-outbound from a desktop and uses a local bootstrap token. M3 adds pairing,
-discovery, scoped devices and mTLS. Keep local approval independent of the hub.
+controls and local policy. `/?deck=pc` selects the `pc` stream. Follow the
+[pairing guide](pairing.md) for a secure deployment. `--origin` enables the
+private device registry and is mandatory off loopback. `/?admin` manages
+enrollment and access. Use `spil-agent run --machine desk --paired` after
+enrollment. The local demo and bootstrap token are for loopback only.
 
 Review the six-target CI matrix after publishing. The project license is still undecided.
 

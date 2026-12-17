@@ -54,7 +54,12 @@ function webSurface(stream: StreamId): SurfaceDecl {
   };
 }
 
-export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
+export type ReconnectCheck = (signal: AbortSignal) => Promise<boolean>;
+
+export function connectDeck(
+  publish: (view: DeckView) => void,
+  check?: ReconnectCheck,
+): DeckConnection {
   const stream = new URLSearchParams(location.search).get('deck') === 'pc' ? 'pc' : 'mock';
   const surface = webSurface(stream);
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
@@ -98,6 +103,10 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
   }
 
   function retry() {
+    void open(check);
+  }
+
+  async function open(beforeOpen?: ReconnectCheck) {
     if (lifetime.signal.aborted || paused) return;
     disconnect();
     phase = 'hello';
@@ -106,9 +115,17 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
     session = new AbortController();
     const { signal } = session;
     try {
+      if (beforeOpen) {
+        const allowed = await beforeOpen(signal);
+        if (signal.aborted) return;
+        if (!allowed) {
+          fail();
+          return;
+        }
+      }
       socket = new WebSocket(url);
     } catch {
-      fail();
+      if (!signal.aborted) fail();
       return;
     }
     socket.addEventListener('open', hello, { signal });
@@ -294,7 +311,7 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
     { signal },
   );
 
-  retry();
+  void open();
   return {
     press,
     retry,

@@ -1,0 +1,32 @@
+[package]
+name = "spil-vault"
+description = "Spil hub admin passkeys and encrypted secrets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+chacha20poly1305 = { workspace = true, features = ["zeroize"] }
+getrandom.workspace = true
+serde_json.workspace = true
+spil-protocol.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
+url.workspace = true
+uuid.workspace = true
+webauthn-rs.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+rcgen.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

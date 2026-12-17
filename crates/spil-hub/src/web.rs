@@ -23,9 +23,8 @@ pub(crate) async fn serve(uri: Uri) -> Response {
         [
             (header::CONTENT_TYPE, file.metadata.mimetype()),
             (header::CACHE_CONTROL, cache),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::CONTENT_SECURITY_POLICY, "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"),
         ],
         file.data.into_owned(),
-    ).into_response()
+    )
+        .into_response()
 }

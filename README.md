@@ -1,7 +1,7 @@
 # Spil
 
-Spil is a self-hosted control deck for browsers and PCs. **Milestone 2** adds
-an opt-in [desktop agent and PC deck](docs/agent-startup.md). The default is
+Spil is a self-hosted control deck for browsers and PCs. **Milestone 3** adds
+[secure device pairing and administration](docs/pairing.md). The default is
 a working Studio demo: 12 touch controls backed by a mock connector. Open two
 tabs and press **Microphone** in one to see both change. The demo simulates
 equipment; it doesn't access your real microphone, camera, or apps.
@@ -25,10 +25,9 @@ the current mock state, hub ID and action history in `spil.db` in the working
 directory. Pass `-- --database :memory:` to run a disposable demo. Use one
 hub process per database.
 
-The default listener is loopback. For an iPad on a trusted LAN, append
-`-- --bind 192.168.1.10:7420` with your computer's LAN IP and open that
-address on the iPad. M1 uses HTTP without pairing: anyone who can reach the
-hub can press the simulated controls. Device authentication and TLS are M3.
+The default listener is loopback. For an iPad or PC on the LAN, follow
+[the pairing guide](docs/pairing.md) to set an admin password, choose an
+HTTPS origin and enroll devices. A LAN bind requires an explicit origin.
 
 Open [the health endpoint](http://127.0.0.1:7420/api/health) to see
 `"status": "ok"` and the hub and protocol versions. The hub also serves its
@@ -76,7 +75,7 @@ kill "$hub_pid"
 
 Open [PC controls](http://127.0.0.1:7420/?deck=pc) while the agent is running.
 Only the selected machine's supported actions are available. Ctrl+C stops
-the foreground agent. Both programs run on the same PC until pairing in M3.
+the foreground agent. For separate computers, use [paired mode](docs/pairing.md).
 See [agent startup](docs/agent-startup.md) for Windows login, a systemd user
 unit, tray approvals and optional shortcuts.
 

@@ -2,10 +2,10 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::State;
 use axum::extract::ws::{Message as Frame, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response as HttpResponse};
+use axum::{Extension, extract::State};
 use spil_protocol::methods::{
     self, ActionInvokeMethod, ActionLifecycleNotification, SessionHello, StateDeltaNotification,
     StateSnapshotMethod,
@@ -21,6 +21,7 @@ use tokio::time::{Instant, sleep_until, timeout};
 
 use super::{Entries, Pc, Peer};
 use crate::AppState;
+use crate::security::{Lease, TlsPeer};
 use crate::state::MAX_SEQUENCE;
 
 const SYNC: Duration = Duration::from_secs(10);
@@ -29,18 +30,27 @@ const ACTION: Duration = Duration::from_secs(30);
 pub(crate) async fn upgrade(
     State(hub): State<AppState>,
     headers: HeaderMap,
+    peer: Option<Extension<TlsPeer>>,
     upgrade: WebSocketUpgrade,
 ) -> HttpResponse {
     let Some(pc) = hub.pc.clone() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if headers.contains_key(header::ORIGIN) || !crate::session::local_host(&headers) {
+    if headers.contains_key(header::ORIGIN) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let lease = match (&hub.security, peer) {
+        (Some(s), Some(Extension(peer))) => match s.certificate(&peer).await {
+            Ok(lease) => Some(lease),
+            Err(error) => return error.into_response(),
+        },
+        (None, None) if crate::session::local_host(&headers) => None,
+        _ => return StatusCode::FORBIDDEN.into_response(),
+    };
     upgrade
         .max_message_size(65536)
         .max_frame_size(65536)
-        .on_upgrade(move |socket| serve(socket, hub, pc))
+        .on_upgrade(move |socket| serve(socket, hub, pc, lease))
 }
 
 async fn send(socket: &mut WebSocket, message: Message) -> Option<()> {
@@ -54,17 +64,19 @@ async fn send(socket: &mut WebSocket, message: Message) -> Option<()> {
     .ok()
 }
 
-fn authenticate(hello: &Hello, pc: &Pc, hub: &AppState) -> Option<Welcome> {
-    let Some(Credential::Bearer { token }) = &hello.credential else {
-        return None;
-    };
-    if hello.role != Role::Agent
-        || !bool::from(
+fn authenticate(hello: &Hello, pc: &Pc, hub: &AppState, lease: Option<&Lease>) -> Option<Welcome> {
+    let valid = match (lease, &hello.credential) {
+        (Some(lease), Some(Credential::ClientCertificate)) => lease.device.name == hello.kind,
+        (None, Some(Credential::Bearer { token })) if hub.security.is_none() => bool::from(
             token
                 .expose()
                 .as_bytes()
-                .ct_eq(pc.token.expose().as_bytes()),
-        )
+                .ct_eq(pc.token.as_ref()?.expose().as_bytes()),
+        ),
+        _ => false,
+    };
+    if hello.role != Role::Agent
+        || !valid
         || !pc.group.members.contains(&hello.kind)
         || !hello.capabilities.surfaces.is_empty()
     {
@@ -79,7 +91,8 @@ fn authenticate(hello: &Hello, pc: &Pc, hub: &AppState) -> Option<Welcome> {
     })
 }
 
-async fn serve(mut socket: WebSocket, hub: AppState, pc: Arc<Pc>) {
+async fn serve(mut socket: WebSocket, hub: AppState, pc: Arc<Pc>, mut lease: Option<Lease>) {
+    let started = Instant::now();
     let Ok(Some(Ok(Frame::Text(text)))) = timeout(SYNC, socket.recv()).await else {
         return;
     };
@@ -92,7 +105,12 @@ async fn serve(mut socket: WebSocket, hub: AppState, pc: Arc<Pc>) {
             return None;
         }
         let hello = methods::request_params::<SessionHello>(&req).ok()?;
-        let welcome = authenticate(&hello, &pc, &hub)?;
+        let welcome = authenticate(&hello, &pc, &hub, lease.as_ref())?;
+        if let (Some(s), Some(lease)) = (&hub.security, &lease) {
+            s.seen(&lease.device.id, &hello.node_version, started.elapsed())
+                .await
+                .ok()?;
+        }
         let response = methods::respond::<SessionHello>(req.id.clone(), &welcome).ok()?;
         let mut registry = pc.registry.lock().await;
         if registry.peers.contains_key(&hello.kind) {
@@ -144,7 +162,15 @@ async fn serve(mut socket: WebSocket, hub: AppState, pc: Arc<Pc>) {
             sync_deadline: None,
             inflight: None,
         };
-        let _ = session.run(&mut socket, &mut actions).await;
+        if let Some(lease) = &mut lease {
+            tokio::select! {
+                biased;
+                ()=lease.invalidated()=>{},
+                _=session.run(&mut socket,&mut actions)=>{},
+            }
+        } else {
+            let _ = session.run(&mut socket, &mut actions).await;
+        }
     }
     // Close the queue before failing its last request, including any queued but
     // not yet transmitted press. No other session can take this machine's name.

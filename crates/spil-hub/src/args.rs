@@ -18,6 +18,24 @@ pub(crate) struct Args {
     /// Optional JSON bindings for the last four PC buttons
     #[arg(long, requires = "pc_members")]
     pub(crate) pc_actions: Option<PathBuf>,
+    /// Canonical browser origin, e.g. https://spil.local:7420. Required off loopback.
+    #[arg(long)]
+    pub(crate) origin: Option<String>,
+    /// Private hub identity, session and encryption keys
+    #[arg(long, default_value = "spil.private")]
+    pub(crate) security_dir: PathBuf,
+    /// Supply a trusted browser certificate chain (PEM)
+    #[arg(long, requires_all = ["origin","tls_key"], conflicts_with = "allow_http")]
+    pub(crate) tls_cert: Option<PathBuf>,
+    /// Matching server private key (PEM)
+    #[arg(long, requires = "tls_cert")]
+    pub(crate) tls_key: Option<PathBuf>,
+    /// Allow a cleartext LAN browser origin; disables agent pairing and mTLS
+    #[arg(long, requires = "origin", conflicts_with = "pc_members")]
+    pub(crate) allow_http: bool,
+    /// Do not advertise a TLS listener over mDNS
+    #[arg(long)]
+    pub(crate) no_discovery: bool,
 }
 
 #[cfg(test)]
@@ -82,6 +100,20 @@ mod tests {
     fn accepts_the_dual_boot_group() {
         let result = Args::try_parse_from(["spil-hub", "--pc-members", "desk-linux,desk-windows"]);
         assert_eq!(result.unwrap().pc_members, ["desk-linux", "desk-windows"]);
+    }
+
+    #[test]
+    fn secure_hub_accepts_a_canonical_origin_and_rejects_partial_tls_config() {
+        let args = [
+            "spil-hub",
+            "--origin",
+            "https://spil.local:7420",
+            "--security-dir",
+            "secrets",
+        ];
+        assert!(Args::try_parse_from(args).is_ok());
+        assert!(Args::try_parse_from(args.into_iter().chain(["--tls-key", "key.pem"])).is_err());
+        assert!(Args::try_parse_from(["spil-hub", "--allow-http"]).is_err());
     }
 
     #[test]

@@ -1,3 +1,4 @@
+mod access;
 mod surface;
 
 use std::sync::Arc;
@@ -21,7 +22,10 @@ use spil_protocol::{
 use tokio::time::{sleep, timeout};
 
 use crate::AppState;
+use crate::api::devices::DeviceInfo;
+use crate::security::Lease;
 use crate::state::{Event, Subscription};
+use access::allowed;
 use surface::Surface;
 
 pub(crate) async fn upgrade(
@@ -29,13 +33,22 @@ pub(crate) async fn upgrade(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> HttpResponse {
-    if !origin_allowed(&headers) || (state.pc.is_some() && !local_host(&headers)) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
+    let lease = if let Some(s) = &state.security {
+        match s.browser(&headers).await {
+            Ok(lease) if lease.device.scopes.contains(&Scope::SurfacePress) => Some(lease),
+            Ok(_) => return StatusCode::FORBIDDEN.into_response(),
+            Err(error) => return error.into_response(),
+        }
+    } else {
+        if !origin_allowed(&headers) || (state.pc.is_some() && !local_host(&headers)) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        None
+    };
     upgrade
         .max_message_size(64 * 1024)
         .max_frame_size(64 * 1024)
-        .on_upgrade(move |socket| serve(socket, state))
+        .on_upgrade(move |socket| serve(socket, state, lease))
 }
 
 // A Host controlled by another origin (e.g. after a DNS change) must not
@@ -58,7 +71,7 @@ pub(crate) fn local_host(headers: &HeaderMap) -> bool {
 fn origin_allowed(headers: &HeaderMap) -> bool {
     let mut origins = headers.get_all(header::ORIGIN).iter();
     let Some(origin) = origins.next() else {
-        // Native clients do not send Origin. Browser credentials arrive with M3.
+        // Only used on the loopback preview, including native test clients.
         return true;
     };
     let Some(host) = headers
@@ -76,16 +89,26 @@ fn origin_allowed(headers: &HeaderMap) -> bool {
         })
 }
 
-async fn serve(mut socket: WebSocket, hub: AppState) {
+async fn serve(mut socket: WebSocket, hub: AppState, mut lease: Option<Lease>) {
     let mut client = Session {
+        device: lease.as_ref().map(|l| l.device.clone()),
+        connected: std::time::Instant::now(),
         hub,
         surface: None,
         subscription: None,
     };
     let deadline = sleep(Duration::from_secs(10));
-    tokio::pin!(deadline);
+    let invalidated = async {
+        match &mut lease {
+            Some(lease) => lease.invalidated().await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(deadline, invalidated);
     loop {
         let output = tokio::select! {
+            biased;
+            ()=&mut invalidated=>break,
             _ = &mut deadline, if client.subscription.is_none() => break,
             incoming = socket.recv() => match incoming {
                 Some(Ok(Frame::Text(text))) => client.receive(text.as_str()).await,
@@ -127,6 +150,8 @@ async fn next_event(subscription: &mut Option<Subscription>) -> Option<Arc<Event
 
 struct Session {
     hub: AppState,
+    device: Option<DeviceInfo>,
+    connected: std::time::Instant,
     surface: Option<Surface>,
     subscription: Option<Subscription>,
 }
@@ -160,7 +185,7 @@ impl Session {
 
     async fn request(&mut self, request: Request) -> Output {
         if request.method == SessionHello::NAME {
-            return self.hello(request);
+            return self.hello(request).await;
         }
         let Some(surface) = self.surface.as_mut() else {
             return Err(ErrorObject::new(
@@ -183,7 +208,13 @@ impl Session {
                     (false, "mock") => self.hub.subscribe().await.ok_or_else(hub_unavailable)?,
                     _ => return Err(ErrorObject::invalid_params("unknown stream")),
                 };
-                let response = methods::respond::<StateSnapshotMethod>(request.id, &sub.snapshot)
+                let mut visible = (*sub.snapshot).clone();
+                if let Some(device) = &self.device {
+                    visible
+                        .entries
+                        .retain(|key, _| device.visible(surface.pc(), key));
+                }
+                let response = methods::respond::<StateSnapshotMethod>(request.id, &visible)
                     .map_err(encoding)?;
                 surface.reset();
                 self.subscription = Some(sub);
@@ -199,7 +230,7 @@ impl Session {
         }
     }
 
-    fn hello(&mut self, request: Request) -> Output {
+    async fn hello(&mut self, request: Request) -> Output {
         if self.surface.is_some() {
             return Err(ErrorObject::invalid_request("session already established"));
         }
@@ -222,11 +253,26 @@ impl Session {
         if surface.pc() && self.hub.pc.is_none() {
             return Err(ErrorObject::new(code::FORBIDDEN, "PC deck is disabled"));
         }
-        let node = getrandom::u64().map_err(|_| hub_unavailable())?;
+        let (node_id, scopes) = if let Some(device) = &self.device {
+            let profile = if surface.pc() { "pc" } else { "studio" };
+            if !device.profiles.is_empty() && !device.profiles.iter().any(|id| id == profile) {
+                return Err(ErrorObject::new(code::FORBIDDEN, "profile unavailable"));
+            }
+            self.hub
+                .security()
+                .map_err(|_| hub_unavailable())?
+                .seen(&device.id, &hello.node_version, self.connected.elapsed())
+                .await
+                .map_err(|_| hub_unavailable())?;
+            (device.id.clone(), device.scopes.clone())
+        } else {
+            let node = getrandom::u64().map_err(|_| hub_unavailable())?;
+            (format!("web-{node:016x}"), vec![Scope::SurfacePress])
+        };
         let welcome = Welcome {
             negotiated_version,
-            node_id: format!("web-{node:016x}").into(),
-            scopes: vec![Scope::SurfacePress],
+            node_id: node_id.into(),
+            scopes,
             hub_id: self.hub.hub_id.to_string(),
             hub_version: env!("CARGO_PKG_VERSION").to_owned(),
         };
@@ -245,6 +291,7 @@ impl Session {
                 if let Ok(input) =
                     methods::notification_params::<InputEventNotification>(&notification)
                     && let Some(index) = surface.input(input)
+                    && allowed(self.device.as_ref(), surface.pc(), index)
                 {
                     if surface.pc() {
                         let pc = self.hub.pc.as_ref().ok_or_else(hub_unavailable)?;
@@ -268,7 +315,10 @@ impl Session {
 
     fn reflect(&mut self, event: Arc<Event>) -> Output {
         let mut messages = Vec::new();
-        let activity = if let Some((index, lifecycle)) = &event.action {
+        let pc = self.surface.as_ref().is_some_and(Surface::pc);
+        let activity = if let Some((index, lifecycle)) = &event.action
+            && allowed(self.device.as_ref(), pc, *index)
+        {
             messages.push(notify::<ActionLifecycleNotification>(lifecycle)?);
             let status = match lifecycle.phase {
                 ActionPhase::Accepted | ActionPhase::Running => Activity::Pending,
@@ -286,7 +336,11 @@ impl Session {
                 // A gesture belongs to the machine and focused app seen on down.
                 surface.cancel_presses();
             }
-            messages.push(notify::<StateDeltaNotification>(delta)?);
+            let mut delta = delta.clone();
+            if let Some(device) = &self.device {
+                delta.changes.retain(|key, _| device.visible(pc, key));
+            }
+            messages.push(notify::<StateDeltaNotification>(&delta)?);
         }
         if let Some(sub) = &mut self.subscription {
             sub.snapshot = Arc::clone(&event.snapshot);
@@ -307,6 +361,9 @@ impl Session {
                 None
             };
             let render = |i, state: &_, activity| match pc {
+                _ if !allowed(self.device.as_ref(), pc.is_some(), i) => {
+                    spil_protocol::ControlContent::Clear
+                }
                 Some(pc) => pc.bindings.render(i, state, activity),
                 None => self.hub.deck.render(i, state, activity),
             };

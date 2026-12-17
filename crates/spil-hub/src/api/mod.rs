@@ -2,6 +2,7 @@ use rovo::prelude::*;
 
 use crate::AppState;
 
+pub mod devices;
 pub mod health;
 
 pub use health::HealthResponse;

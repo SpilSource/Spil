@@ -6,3 +6,4 @@ node_modules/
 .env
 /spil.db
 /spil.db-*
+/spil.private/

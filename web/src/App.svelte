@@ -1,9 +1,20 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { connectDeck, type DeckConnection, type DeckView } from '$lib/api/deck';
+  import { onMount, type Snippet } from 'svelte';
+  import {
+    connectDeck,
+    type DeckConnection,
+    type DeckView,
+    type ReconnectCheck,
+  } from '$lib/api/deck';
+  import Brand from '$lib/components/Brand.svelte';
   import DeckKey from '$lib/components/DeckKey.svelte';
   import { keepScreenAwake } from '$lib/components/keepScreenAwake';
 
+  let {
+    account,
+    check,
+    secured = false,
+  }: { account?: Snippet; check?: ReconnectCheck; secured?: boolean } = $props();
   let view = $state.raw<DeckView>({ status: 'connecting', controls: [] });
   const title = $derived(view.pc === undefined ? 'Studio' : 'PC');
   let deck: DeckConnection;
@@ -12,7 +23,7 @@
   onMount(() => {
     deck = connectDeck((next) => {
       view = next;
-    });
+    }, check);
     return () => {
       deck.close();
     };
@@ -27,26 +38,19 @@
 
 <main>
   <header>
-    <div class="brand">
-      <svg viewBox="0 0 36 36" aria-hidden="true">
-        <path
-          d="M12 2h22l-5 8H12a2 2 0 0 0 0 4h3l-5 7.8A10 10 0 0 1 12 2ZM24 34H2l5-8h17a2 2 0 0 0 0-4h-3l5-7.8A10 10 0 0 1 24 34Z"
-        />
-        <path d="M19 14h4l-5 8h-4z" />
-      </svg>
-      Spil
-    </div>
+    <Brand />
     <h1>{title}</h1>
-    {#if view.pc === undefined}
-      <span class="mode">Demo</span>
-    {:else}
+    {#if view.pc !== undefined}
       <span class="mode machine" role="status" aria-label="Machine">
         {view.pc ? `${view.pc.machine} · ${view.pc.os}` : 'Machine offline'}
       </span>
+    {:else if !secured}
+      <span class="mode">Demo</span>
     {/if}
     <span role="status" aria-label="Hub" aria-live="polite" data-status={view.status}>
       {view.pc === undefined ? statuses[view.status] : `Hub ${statuses[view.status].toLowerCase()}`}
     </span>
+    {@render account?.()}
   </header>
 
   {#if view.status === 'offline'}
@@ -90,10 +94,10 @@
     --gutter: clamp(1rem, 4vmin, 3.25rem);
     --gap: clamp(0.75rem, 2vmin, 1.375rem);
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: var(--gutter);
     width: min(100%, 84rem);
-    min-height: min(100dvh, 68rem);
     margin-inline: auto;
     padding: max(env(safe-area-inset-top), var(--gutter))
       max(env(safe-area-inset-right), var(--gutter)) max(env(safe-area-inset-bottom), var(--gutter))
@@ -101,7 +105,6 @@
   }
 
   header,
-  .brand,
   [data-status] {
     display: flex;
     align-items: center;
@@ -112,17 +115,6 @@
   header {
     flex-wrap: wrap;
     padding-inline: var(--space-1);
-  }
-
-  .brand {
-    font-size: clamp(1.5rem, 4vmin, 2.125rem);
-    font-weight: 750;
-    letter-spacing: -0.055em;
-  }
-
-  .brand svg {
-    width: 1.08em;
-    fill: var(--accent-ink);
   }
 
   h1 {
@@ -206,10 +198,6 @@
   }
 
   @media (orientation: portrait), (width < 45rem) {
-    main {
-      min-height: min(100dvh, 88rem);
-    }
-
     .keys {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
@@ -221,7 +209,6 @@
     }
 
     header,
-    .brand,
     [data-status] {
       gap: var(--space-2);
     }

@@ -10,7 +10,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 use tokio_tungstenite::{WebSocketStream, accept_async, tungstenite::Message};
 
-use super::{Agent, Arc, MAX_ACTIONS, SecretString, run};
+use super::{Agent, Arc, Connection, MAX_ACTIONS, SecretString, run};
 
 type Socket = WebSocketStream<TcpStream>;
 
@@ -71,9 +71,11 @@ async fn streams_changes_executes_once_and_quits_from_the_tray() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let task = tokio::spawn(run(
         agent,
-        listener.local_addr().unwrap(),
+        Connection::Local(
+            listener.local_addr().unwrap(),
+            SecretString::new("x".repeat(32)),
+        ),
         "pc".into(),
-        SecretString::new("x".repeat(32)),
     ));
     timeout(Duration::from_secs(8), async {
         let (mut socket, initial) = subscribe(&listener, &fake).await;
@@ -147,9 +149,11 @@ async fn blocked_actions_stay_bounded_across_disconnect_and_do_not_block_quit() 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let task = tokio::spawn(run(
         agent,
-        listener.local_addr().unwrap(),
+        Connection::Local(
+            listener.local_addr().unwrap(),
+            SecretString::new("x".repeat(32)),
+        ),
         "pc".into(),
-        SecretString::new("x".repeat(32)),
     ));
     timeout(Duration::from_secs(4), async {
         let (mut socket, _) = subscribe(&listener, &fake).await;
