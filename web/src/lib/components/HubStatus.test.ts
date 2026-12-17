@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { HealthResponse } from '$lib/gen/HealthResponse';
 import HubStatus from './HubStatus.svelte';
 
 function stubFetch(...impls: (() => Promise<Response>)[]): ReturnType<typeof vi.fn> {
@@ -9,7 +10,9 @@ function stubFetch(...impls: (() => Promise<Response>)[]): ReturnType<typeof vi.
   vi.stubGlobal('fetch', spy);
   return spy;
 }
-const okHealth = () => Promise.resolve(Response.json({ status: 'ok', version: '0.1.0' }));
+
+const health: HealthResponse = { status: 'ok', version: '0.1.0', protocol_version: 1 };
+const okHealth = () => Promise.resolve(Response.json(health));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -37,6 +40,13 @@ describe('HubStatus', () => {
     render(HubStatus);
     expect(await screen.findByText(/hub unreachable/i)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(/502/);
+    expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
+  });
+
+  it('offers retry if a successful response is missing the protocol version', async () => {
+    stubFetch(() => Promise.resolve(Response.json({ status: 'ok', version: '0.1.0' })));
+    render(HubStatus);
+    expect(await screen.findByText(/response we could not read/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
   });
 

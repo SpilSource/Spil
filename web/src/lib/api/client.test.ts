@@ -46,8 +46,11 @@ describe('getJson', () => {
     );
   });
 
-  it('never throws on non-Error rejections', async () => {
-    stubFetch(() => Promise.reject(new Error('boom')));
-    expect((await getJson('/api/x')).ok).toBe(false);
+  it('returns a network error for non-Error rejections', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue('boom'));
+    expect(await getJson('/api/x')).toEqual({
+      ok: false,
+      error: { kind: 'network', message: 'boom' },
+    });
   });
 });
