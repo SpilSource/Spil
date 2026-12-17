@@ -55,6 +55,8 @@ pub enum AssetRefError {
     BadUrl(#[from] UrlError),
     #[error("invalid path: {0}")]
     BadPath(#[from] PathError),
+    #[error("asset source key must start with `url:` or `path:`")]
+    BadSourceKeyPrefix,
     #[error(
         "unrecognized asset reference {0:?}: expected `sha256:<hex>`, an http(s) URL or a path starting with `assets/`"
     )]

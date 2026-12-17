@@ -10,7 +10,7 @@ use super::{EXTENSIONS, MAX_PATH_LEN, MAX_SEGMENT_LEN, PathError};
 
 const PREFIX: &str = "assets/";
 
-const SCHEMA_PATTERN: &str = r"^assets/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|jpe?g|webp|gif|svg|wav|ogg|mp3|flac)$";
+pub(super) const SCHEMA_PATTERN: &str = r"^assets/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|jpe?g|webp|gif|svg|wav|ogg|mp3|flac)$";
 
 /// A repo-relative path under `assets/`.
 ///

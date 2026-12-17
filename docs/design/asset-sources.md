@@ -1,6 +1,6 @@
 # Asset sources: hash, URL, path
 
-Status: design, not implemented. Crate versions verified against crates.io on 2026-12-17.
+Status: approved design. M0 covers the data model; resolution, storage and serving are later milestones. Crate versions verified against crates.io on 2026-12-17.
 
 ## 0. Decisions in one screen
 
@@ -34,12 +34,12 @@ icon: sha256:9f86...0a08
 In action params (the action's param schema declares the field type `asset`, with a `kind: sound|icon|image` that is checked at resolve time after sniffing):
 
 ```yaml
-- agent: studio-pc
+- connector: studio-pc
   action: audio.play
   params:
     sound: { url: http://homeassistant.local:8123/local/doorbell.wav }   # LAN http: needs hub policy opt-in
     route: both
-- agent: studio-pc
+- connector: studio-pc
   action: audio.play
   params: { sound: { path: assets/sounds/airhorn.ogg }, route: both }
 ```
@@ -55,13 +55,13 @@ entries:
   "url:https://cdn.example.com/icons/mute.png":
     sha256: sha256:9f86...0a08
     size: 4211
-    media_type: image/png          # sniffed, never the remote header
+    media_type: png                # sniffed, never the remote header
     fetched_at: 2026-12-17T10:02:11Z
     etag: '"abc123"'               # optional, for conditional refresh
   "path:assets/icons/mute.png":
     sha256: sha256:aa11...ff00
     size: 1832
-    media_type: image/png
+    media_type: png
 ```
   Blob bytes live in `assets/.store/sha256/<aa>/<hex>` in the same repo. Size caps (icon 1 MiB, sound 10 MiB) keep git sane. Path sources are already in the repo; their blob is also stored by hash so the runtime has one lookup path.
 - **validate** (pure, no I/O): grammar only, plus "lock entry exists for every url/path" is a *plan* concern, not a validate one.

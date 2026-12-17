@@ -5,7 +5,7 @@ mod icon;
 mod label;
 mod model;
 
-pub use action::{ActionStep, Invoke};
+pub use action::{ActionParam, ActionStep, Invoke};
 pub use icon::Icon;
 pub use label::{Label, LabelPart, StateRef};
 pub use model::{Button, PressPolicy, Variant};

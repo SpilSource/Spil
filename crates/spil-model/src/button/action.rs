@@ -9,7 +9,16 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::asset::AssetKind;
 use crate::id::{ConnectorId, PageId};
+
+/// Spil-specific parameter metadata for an action's schema. Asset values in
+/// config are authored as `AssetRef`s and resolved to hashes before invocation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ActionParam {
+    Asset { kind: AssetKind },
+}
 
 /// Calls an action on a connector. `params` is validated against the connector's schema later.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -181,6 +190,26 @@ impl Serialize for ActionStep {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn asset_param_declarations_require_a_known_kind() {
+        let sound = ActionParam::Asset {
+            kind: AssetKind::Sound,
+        };
+        let descriptor = json!({"type": "asset", "kind": "sound"});
+        assert_eq!(serde_json::to_value(sound).unwrap(), descriptor);
+        assert_eq!(
+            serde_json::from_value::<ActionParam>(descriptor).unwrap(),
+            sound
+        );
+        for invalid in [
+            json!({"type": "asset"}),
+            json!({"type": "asset", "kind": "script"}),
+            json!({"type": "asset", "kind": "icon", "path": "assets/one.png"}),
+        ] {
+            assert!(serde_json::from_value::<ActionParam>(invalid).is_err());
+        }
+    }
 
     fn step(v: Value) -> ActionStep {
         serde_json::from_value(v).unwrap()

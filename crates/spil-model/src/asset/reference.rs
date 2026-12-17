@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::fmt;
+use std::str::FromStr;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::{self, MapAccess, Visitor};
@@ -34,10 +35,45 @@ pub enum AssetRef {
 }
 
 /// Identifies a source that needs resolving to a hash, e.g. `url:https://...`.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(try_from = "String", into = "String")]
+#[schemars(extend("pattern" = source_key_pattern()))]
 pub enum AssetSourceKey {
     Url(AssetUrl),
     Path(AssetPath),
+}
+
+fn source_key_pattern() -> String {
+    let path = super::path::SCHEMA_PATTERN.trim_start_matches('^');
+    format!(r"^url:https?://[^#\s]+$|^path:{path}")
+}
+
+impl FromStr for AssetSourceKey {
+    type Err = AssetRefError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.split_once(':') {
+            Some(("url", url)) => Ok(Self::Url(url.parse()?)),
+            Some(("path", path)) => Ok(Self::Path(path.parse()?)),
+            _ => Err(AssetRefError::BadSourceKeyPrefix),
+        }
+    }
+}
+
+impl TryFrom<String> for AssetSourceKey {
+    type Error = AssetRefError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+impl From<AssetSourceKey> for String {
+    fn from(value: AssetSourceKey) -> Self {
+        value.to_string()
+    }
 }
 
 impl fmt::Display for AssetSourceKey {
