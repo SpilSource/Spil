@@ -2,29 +2,31 @@
 :root {
   color-scheme: dark;
 
-  /* The single themeable accent. Everything else derives from it. */
-  --accent: #7c9cff;
+  --accent: #b7a4ff;
+  --accent-ink: var(--accent);
   --accent-hover: color-mix(in oklab, var(--accent) 85%, white);
   --accent-active: color-mix(in oklab, var(--accent) 80%, black);
   --accent-fg: color-mix(in oklab, var(--accent) 12%, black);
   --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
 
   /* Surface layers */
-  --surface-0: #0c0e12;
-  --surface-1: #12151b;
-  --surface-2: #181c24;
-  --surface-3: #212630;
+  --surface-0: #0e0f13;
+  --surface-1: #15161b;
+  --surface-2: #202127;
+  --surface-3: #303139;
+  --shadow: rgb(0 0 0 / 28%);
 
   /* Text */
-  --text: #e8eaf0;
-  --text-muted: #9097a6;
+  --text: #f3f3f7;
+  --text-muted: #b2b3c1;
   --muted: #5d6475;
-  --border: #272c37;
+  --border: #383940;
 
   /* Semantic */
-  --positive: #4cc38a;
-  --warning: #e5a54b;
-  --danger: #ef6b73;
+  --positive: #75e3b4;
+  --warning: #ffcb71;
+  --danger: #ff8884;
+  --failure: #b41d35;
 
   /* Radius */
   --radius-sm: 0.375rem;
@@ -52,8 +54,8 @@
   --leading: 1.5;
 
   /* Focus */
-  --focus-ring: 2px solid var(--accent);
-  --focus-offset: 2px;
+  --focus-ring: 3px solid var(--accent-ink);
+  --focus-offset: 3px;
 
   /* Motion */
   --dur: 150ms;
@@ -66,39 +68,35 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme='dark']) {
     color-scheme: light;
-    --accent-fg: color-mix(in oklab, var(--accent) 10%, white);
+    --accent-ink: color-mix(in oklab, var(--accent) 60%, #100044);
     --accent-hover: color-mix(in oklab, var(--accent) 85%, black);
     --accent-active: color-mix(in oklab, var(--accent) 75%, black);
-    --surface-0: #f5f6f9;
+    --surface-0: #e9e9ee;
     --surface-1: #ffffff;
     --surface-2: #ffffff;
     --surface-3: #eceef3;
+    --shadow: rgb(27 28 39 / 12%);
     --text: #14171f;
     --text-muted: #565d6e;
     --muted: #98a0b0;
-    --border: #dde0e8;
-    --positive: #1f8f5c;
-    --warning: #a96b0c;
-    --danger: #cc3a45;
+    --border: #c2c2cd;
   }
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --accent-fg: color-mix(in oklab, var(--accent) 10%, white);
+  --accent-ink: color-mix(in oklab, var(--accent) 60%, #100044);
   --accent-hover: color-mix(in oklab, var(--accent) 85%, black);
   --accent-active: color-mix(in oklab, var(--accent) 75%, black);
-  --surface-0: #f5f6f9;
+  --surface-0: #e9e9ee;
   --surface-1: #ffffff;
   --surface-2: #ffffff;
   --surface-3: #eceef3;
+  --shadow: rgb(27 28 39 / 12%);
   --text: #14171f;
   --text-muted: #565d6e;
   --muted: #98a0b0;
-  --border: #dde0e8;
-  --positive: #1f8f5c;
-  --warning: #a96b0c;
-  --danger: #cc3a45;
+  --border: #c2c2cd;
 }
 
 @media (prefers-reduced-motion: reduce) {

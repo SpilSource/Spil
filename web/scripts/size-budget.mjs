@@ -3,12 +3,12 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
-export const BUDGET_BYTES = 256000;
+export const BUDGET_BYTES = 250_000;
 
 /** @param {{ file: string, bytes: number }[]} entries */
 export function summarize(entries) {
   const total = entries.reduce((sum, e) => sum + e.bytes, 0);
-  return { total, ok: total <= BUDGET_BYTES };
+  return { total, ok: total < BUDGET_BYTES };
 }
 
 /** @param {string} dir @returns {string[]} */

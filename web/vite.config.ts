@@ -3,7 +3,7 @@ import { svelteTesting } from '@testing-library/svelte/vite';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
-const hub = 'http://127.0.0.1:7420';
+const hub = process.env.SPIL_HUB ?? 'http://127.0.0.1:7420';
 
 export default defineConfig({
   plugins: [svelte(), svelteTesting()],

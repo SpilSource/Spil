@@ -12,10 +12,12 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "size": "node scripts/size-budget.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.0",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/svelte": "5.4.2",

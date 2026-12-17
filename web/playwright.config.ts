@@ -1,0 +1,22 @@
+import { defineConfig } from '@playwright/test';
+
+const hub = '127.0.0.1:17420';
+const baseURL = 'http://127.0.0.1:15173';
+
+export default defineConfig({
+  testDir: './e2e',
+  use: { baseURL },
+  webServer: [
+    {
+      cwd: '..',
+      command: `cargo +stable run -j 4 -p spil-hub -- --bind ${hub} --database :memory:`,
+      url: `http://${hub}/api/health`,
+      timeout: 300_000,
+    },
+    {
+      command: 'pnpm dev --host 127.0.0.1 --port 15173 --strictPort',
+      env: { SPIL_HUB: `http://${hub}` },
+      url: baseURL,
+    },
+  ],
+});

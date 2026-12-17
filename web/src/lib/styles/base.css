@@ -15,8 +15,19 @@ body {
   font-size: var(--text-base);
   line-height: var(--leading);
   color: var(--text);
-  background: var(--surface-0);
+  background: radial-gradient(ellipse at 50% 0, var(--surface-1), transparent 80%) var(--surface-0);
+  -webkit-text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
+}
+
+button {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 :focus-visible {
