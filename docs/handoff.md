@@ -1,4 +1,4 @@
-# Handoff: Milestone 0 (in progress)
+# Handoff: Milestone 0 (ready for review)
 
 State as of 2026-12-17. Read this first, then `docs/decisions.md` (why things are the way they are), `docs/followups.md` (known gaps) and `docs/design/asset-sources.md` (approved asset design).
 
@@ -20,46 +20,25 @@ State as of 2026-12-17. Read this first, then `docs/decisions.md` (why things ar
 | `crates/spil-protocol` | Done: JSON-RPC envelope, version negotiation, handshake, capabilities, surfaces, state stream (`SequenceTracker`), actions, input, render, `AssetHash`, method table (`methods::method_ts_signatures`), `export_typescript`. |
 | `crates/spil-model` | Done: config model (ids, assets, secrets, conditions with Kleene logic, buttons, pages, profiles, contexts, machines, validation), `schema::json_schemas()`, `schema::export_typescript`. |
 | `crates/spil-platform` | Done: platform traits, `Unsupported`, `Platform` bundle with `capabilities()`, `fakes` feature. |
-| `crates/spil-platform-{linux,windows,macos}` | Linux and Windows: `Paths` and `Shell`. macOS: everything Unsupported. Windows tests have never run. |
+| `crates/spil-platform-{linux,windows,macos}` | Linux and Windows: `Paths` and `Shell`. macOS: everything Unsupported. Native Windows verification is pending CI. |
 | `crates/spil-hub` | `GET /api/health` → `{status, version, protocol_version}`, OpenAPI at `/api/openapi.json`. Binary `--bind` / `SPIL_BIND`, default `127.0.0.1:7420`. |
 | `crates/spil-agent` | `spil-agent capabilities [--json]`. |
 | `crates/spil-cli` | `spil [--hub URL] health\|version`. |
 | `crates/spil-agent-core`, `spil-connector-sdk`, `spil-connectors`, `spil-surface-sdk` | Empty skeletons (doc line only), filled in by later milestones. |
-| `xtask` | **Unfinished**; see below. |
-| `web/` | Svelte 5 + Vite + strict TS. Hub status component, typed fetch client, vitest tests, gzipped bundle budget script (`pnpm size`, 250 KB). |
+| `xtask` | `cargo +stable xtask codegen [--check]` generates and verifies the TS contracts and six JSON Schemas. |
+| `web/` | Svelte 5 + Vite + strict TS. Hub status component, typed fetch client, Vitest tests, gzipped bundle budget script (`pnpm size`, 250 KiB). |
 | `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, `cargo xtask codegen --check`, tests, a 6-target build matrix, and web lint/typecheck/test/build/size. |
 
-## Status at handoff
+## M0 review
 
-- All crates except `xtask` pass tests, clippy (`-D warnings`) and fmt.
-- **`xtask` is deliberately red.** `xtask/src/tree.rs` has 8 tests and stub bodies, 6 failing on assertions. Until codegen exists, CI's `cargo xtask codegen --check` step fails, and `mod tree` is unused, so clippy warns about dead code in the xtask.
-- `web/src/lib/gen/HealthResponse.ts` is hand-written and lacks `protocol_version`. Codegen will overwrite it.
-- Web checks have not been re-run since the Rust changes in this session.
+The [quickstart](../README.md) covers all three binaries, the web UI, generation and checks.
+The [progress log](progress.md) records the baseline failures and verification. The asset model
+now includes lockfile v1 and typed asset parameter declarations. Storage, fetching and resolution
+belong to later milestones.
 
-## Remaining M0 work, in order
-
-1. **Implement `xtask/src/tree.rs`** until its tests pass:
-   - `merge`: union of the source trees. Identical duplicates are kept once; the dump showed protocol and model both emit `GridSize.ts` and `serde_json/JsonValue.ts`, byte-identical. A duplicate with different content is a `Collision` naming the first and second source.
-   - `diff`: sorted `missing` / `stale` / `changed` lists.
-   - `read`: a missing root reads as an empty tree; keys use `/` separators.
-   - `write`: the directory ends up holding exactly the tree, with empty subdirectories pruned.
-2. **Write `xtask/src/render.rs`, test first:**
-   - `methods_ts(&[MethodTs], available: &BTreeSet<String>) -> String` renders `RequestMethods` (`{ params; result }`) and `NotificationMethods` (`{ params }`) maps keyed by method name. It adds `import type` lines for identifiers in `params_ts`/`result_ts` that exist as top-level files.
-   - `barrel(&Tree) -> String` renders an `index.ts` with `export type * from "./X";` per file, nested ones included (`./serde_json/JsonValue`).
-3. **Write `xtask/src/codegen.rs` and `main.rs`** (clap: `codegen [--check]`):
-   - Export each source into its own temp staging dir with `ts_rs::Config::new().with_large_int("number").with_out_dir(dir)`. Sources: `spil_protocol::export_typescript`, `spil_model::schema::export_typescript`, `spil_hub::export_typescript`. Read each dir back into a tree and remove it.
-   - Merge the trees, then add `methods.ts`, `index.ts` and `README.md` ("generated, do not edit") to the TS tree.
-   - Build the schema tree from `spil_model::schema::json_schemas()` as `<name>.schema.json`: pretty JSON with a trailing newline.
-   - The repo root is `CARGO_MANIFEST_DIR/..`. Targets are `web/src/lib/gen/` and `schemas/`.
-   - Normal mode calls `tree::write`. `--check` prints the drift and exits non-zero when there is any.
-   - xtask's `Cargo.toml` already depends on `spil-hub`. It may need `schemars` for the `Schema` type.
-4. **Run codegen and commit its output.** Then `cd web && pnpm check` must pass with the generated files (strict, `verbatimModuleSyntax`). The untagged and flattened `Message.ts`/`Response.ts` are the ones to watch (followup).
-5. **Root `README.md`:** how to run the hub, agent, CLI, web dev server and codegen.
-6. **Full verification:**
-   - `cargo +stable fmt --all --check`, `clippy --workspace --all-targets -D warnings` and `test --workspace`;
-   - cross-checks for `x86_64-pc-windows-msvc` and `aarch64-apple-darwin` on the agent and platform crates;
-   - in `web/`: `pnpm format:check lint check test build size`.
-7. **M0 report and stop for review:** what was built, how to run it, test status, decisions, and open questions. A license choice is still open.
+- **Rust:** 341 tests passed on macOS, with formatting, Clippy (`-D warnings`) and generated-file checks clean. Agent and platform cross-checks passed for Windows x64 and macOS ARM64.
+- **Web:** frozen install, formatting, lint, Svelte diagnostics, strict TypeScript, 18 tests, production build and gzip budget passed.
+- **Review:** check the six-target CI matrix after publishing the commits. A project license is still undecided. The original build spec is missing from this checkout; obtain it before starting M1.
 
 ## Notes for the next agent
 

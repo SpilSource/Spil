@@ -72,9 +72,15 @@ All dependencies are pinned to the latest release as of 2026-12-17.
 - **`dock` is a `PageId`.** Placements are 1×1 for now.
 - **Mirror types for schema and TS** where the serde shape differs from the Rust type, so the generated JSON Schema and TS match the YAML users write.
 - **One validated `AssetHash`, in `spil-protocol`** (`sha256:` plus 64 lowercase hex digits). `spil-model` re-exports it and maps `InvalidAssetHash` to `AssetRefError::BadHash`.
+- **Asset lockfile v1** uses canonical `url:` and `path:` keys. Duplicate normalized keys are errors, and only URL entries can carry refresh metadata. `time` validates RFC 3339 timestamps without changing their spelling. `ActionParam` describes asset metadata (`type: asset`, `kind: sound|image|icon`) separately from the invocation's values.
 - **`/api/health` reports `protocol_version`** as a plain `u32`, because hub DTOs use rovo's schemars 0.9 and `ProtocolVersion` derives schemars 1.x.
 
 ### Frontend
 
 - **TypeScript 6.0.x, not 7.0.** typescript-eslint and svelte-check don't support TS 7.0 yet.
 - **Plain CSS design tokens, no UI kit or Tailwind.** Dark first, one themeable `--accent` with variants derived via `color-mix`.
+
+### Code generation
+
+- **Stage Rust exports independently** with `tempfile`. This lets `xtask` name both sources of a collision before writing anything. Identical exports are shared. TypeScript output uses LF and strips trailing spaces from ts-rs field documentation.
+- **The generator owns both output directories.** Normal generation removes obsolete files, while `--check` reports drift in both trees without changing them.
