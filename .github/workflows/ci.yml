@@ -29,6 +29,7 @@ jobs:
 
   rust-build:
     name: Build ${{ matrix.target }}
+    needs: web
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -42,15 +43,19 @@ jobs:
           - { os: macos-latest, target: x86_64-apple-darwin, test: false }
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deck
+          path: web/dist
       - run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
       - name: Test
         if: matrix.test
-        run: cargo test --workspace --locked --target ${{ matrix.target }}
+        run: cargo test --workspace --features spil-hub/embed-web --locked --target ${{ matrix.target }}
       - name: Build binaries
-        run: cargo build --release --locked --target ${{ matrix.target }} -p spil-hub -p spil-agent -p spil-cli
+        run: cargo build --release --locked --features spil-hub/embed-web --target ${{ matrix.target }} -p spil-hub -p spil-agent -p spil-cli
 
   web:
     name: Web lint, typecheck, test, size budget
@@ -72,7 +77,35 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm check
+      - run: pnpm exec tsc --strict --noEmit
       - run: pnpm test
       - run: pnpm build
-      - name: Bundle size budget (gzipped JS+CSS ≤ 250 KiB)
+      - name: Bundle size budget (gzipped JS+CSS < 250 KB)
         run: pnpm size
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deck
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  browser:
+    name: Two-surface browser test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm test:e2e
