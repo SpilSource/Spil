@@ -59,6 +59,29 @@ it('identifies the simulated Studio deck, announces connection state and closes 
   expect(connection.close).toHaveBeenCalledOnce();
 });
 
+it('announces machine availability separately from the PC deck hub connection', async () => {
+  render(App);
+  const controls = [key({ label: 'Play', icon: 'play', available: false })];
+  publish({ status: 'online', controls, pc: null });
+  await tick();
+  expect(screen.getByRole('heading', { name: 'PC' })).toBeVisible();
+  expect(document.title).toBe('PC · Spil');
+  expect(screen.queryByText(/demo/i)).not.toBeInTheDocument();
+  const machine = screen.getByRole('status', { name: 'Machine' });
+  expect(machine).toHaveTextContent('Machine offline');
+  expect(screen.getByRole('status', { name: 'Hub' })).toHaveTextContent(/connected/i);
+  expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+  publish({ status: 'online', controls, pc: { machine: 'desk-linux', os: 'linux' } });
+  await tick();
+  expect(machine).toHaveTextContent('desk-linux · linux');
+  expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+  publish({ status: 'offline', controls, pc: null });
+  await tick();
+  expect(machine).toHaveTextContent('Machine offline');
+  expect(screen.queryByText(/desk-linux|studio/i)).not.toBeInTheDocument();
+  expect(screen.getByRole('status', { name: 'Hub' })).toHaveTextContent(/offline/i);
+});
+
 it('renders hub order, labels and pressed states and removes cleared keys', async () => {
   render(App);
   const light = key({ label: 'Back light', icon: 'sun', active: true, tone: 'warning' }, 'light');
@@ -73,7 +96,7 @@ it('renders hub order, labels and pressed states and removes cleared keys', asyn
   expect(screen.getByRole('button')).toHaveAccessibleName('Host mic');
 });
 
-it('draws a distinct decorative glyph for each Studio icon supplied by the hub', async () => {
+it('draws a distinct decorative glyph for each Studio and PC icon supplied by the hub', async () => {
   const icons = [
     'mic',
     'camera',
@@ -87,6 +110,19 @@ it('draws a distinct decorative glyph for each Studio icon supplied by the hub',
     'chat',
     'headphones',
     'coffee',
+    'play',
+    'skip-back',
+    'skip-forward',
+    'stop',
+    'volume-down',
+    'volume-up',
+    'mute',
+    'focus',
+    'terminal',
+    'keyboard',
+    'text',
+    'sliders',
+    'fallback',
   ];
   const { container } = render(App);
   await update(icons.map((icon) => key({ icon }, icon)));

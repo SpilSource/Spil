@@ -1,32 +1,67 @@
-#![cfg(windows)]
+#![cfg(any(windows, test))]
 
+#[cfg(windows)]
+mod focus;
+#[cfg(windows)]
+mod input;
+mod keys;
+mod mixer;
+#[cfg(windows)]
 mod paths;
+#[cfg(windows)]
+mod process;
+#[cfg(windows)]
 mod shell;
+#[cfg(windows)]
+mod tray;
+#[cfg(windows)]
+mod volume;
 
+#[cfg(windows)]
 use std::sync::Arc;
 
+#[cfg(windows)]
 use spil_platform::Platform;
 
+#[cfg(windows)]
 pub use paths::WindowsPaths;
+#[cfg(windows)]
 pub use shell::CmdShell;
 
-/// Real `Paths` and `Shell`; the other capabilities stay unsupported until they are implemented.
+#[cfg(windows)]
 #[must_use]
 pub fn platform() -> Platform {
-    Platform::unsupported()
+    let platform = Platform::unsupported()
         .with_paths(Arc::new(WindowsPaths::from_env()))
         .with_shell(Arc::new(CmdShell))
+        .with_input(Arc::new(input::Keyboard))
+        .with_media(Arc::new(input::Keyboard))
+        .with_volume(Arc::new(volume::CoreAudio))
+        .with_focused_window(Arc::new(focus::Foreground));
+    tray::install(platform)
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use spil_platform::{Capability, CapabilitySet};
 
     use super::*;
 
     #[test]
-    fn reports_only_paths_and_shell() {
-        let expected: CapabilitySet = [Capability::Paths, Capability::Shell].into_iter().collect();
+    fn reports_windows_capabilities() {
+        let expected: CapabilitySet = [
+            Capability::Paths,
+            Capability::Shell,
+            Capability::Input,
+            Capability::Media,
+            Capability::Volume,
+            Capability::FocusedWindow,
+            Capability::Tray,
+            Capability::Notify,
+        ]
+        .into_iter()
+        .collect();
         assert_eq!(platform().capabilities(), expected);
+        assert!(platform().volume().supports_app_volume());
     }
 }

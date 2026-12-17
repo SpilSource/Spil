@@ -6,6 +6,7 @@ use spil_protocol::{ActionInvoke, ActionLifecycle, ActionPhase, StateDelta, Stat
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::deck::{Deck, DeckError};
+use crate::pc::Pc;
 use crate::store::{Store, StoreError};
 
 pub(crate) const MAX_SEQUENCE: u64 = (1 << 53) - 1;
@@ -26,6 +27,8 @@ pub enum HubError {
 pub struct AppState {
     pub(crate) hub_id: Arc<str>,
     pub(crate) deck: Arc<Deck>,
+    pub(crate) pc: Option<Arc<Pc>>,
+    pub(crate) store: Arc<Store>,
     commands: mpsc::Sender<Command>,
 }
 
@@ -35,8 +38,7 @@ pub(crate) struct Subscription {
 }
 
 pub(crate) struct Event {
-    pub(crate) index: usize,
-    pub(crate) lifecycle: ActionLifecycle,
+    pub(crate) action: Option<(usize, ActionLifecycle)>,
     pub(crate) delta: Option<StateDelta>,
     pub(crate) snapshot: Arc<StateSnapshot>,
 }
@@ -49,7 +51,7 @@ enum Command {
 impl AppState {
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, HubError> {
         let deck = Arc::new(Deck::new()?);
-        let store = Store::open(path.as_ref()).await?;
+        let store = Arc::new(Store::open(path.as_ref()).await?);
         let initial = deck.initial();
         let snapshot = match store.load().await? {
             Some(saved) if saved.stream != initial.stream || saved.seq > MAX_SEQUENCE => {
@@ -62,6 +64,8 @@ impl AppState {
         let state = Self {
             deck: Arc::clone(&deck),
             hub_id: store.hub_id().into(),
+            pc: None,
+            store: store.clone(),
             commands,
         };
         let runtime = Runtime {
@@ -91,7 +95,7 @@ impl AppState {
 // subscription at the same point in that order. No socket I/O runs on this task.
 struct Runtime {
     deck: Arc<Deck>,
-    store: Store,
+    store: Arc<Store>,
     snapshot: Arc<StateSnapshot>,
     events: broadcast::Sender<Arc<Event>>,
     epoch: u64,
@@ -115,8 +119,7 @@ impl Runtime {
 
     fn publish(&self, index: usize, lifecycle: ActionLifecycle, delta: Option<StateDelta>) {
         let _ = self.events.send(Arc::new(Event {
-            index,
-            lifecycle,
+            action: Some((index, lifecycle)),
             delta,
             snapshot: Arc::clone(&self.snapshot),
         }));
@@ -173,7 +176,7 @@ impl Runtime {
     }
 }
 
-fn event(action: &ActionInvoke, phase: ActionPhase) -> ActionLifecycle {
+pub(crate) fn event(action: &ActionInvoke, phase: ActionPhase) -> ActionLifecycle {
     ActionLifecycle {
         invocation: action.invocation.clone(),
         phase,
@@ -188,6 +191,10 @@ fn event(action: &ActionInvoke, phase: ActionPhase) -> ActionLifecycle {
 mod tests {
     use super::*;
     use spil_protocol::StateValue;
+
+    fn lifecycle(event: &Event) -> &ActionLifecycle {
+        &event.action.as_ref().unwrap().1
+    }
 
     #[tokio::test]
     async fn concurrent_toggles_are_ordered_and_durable() {
@@ -205,12 +212,15 @@ mod tests {
             let accepted = observer.events.try_recv().unwrap();
             let running = observer.events.try_recv().unwrap();
             let done = observer.events.try_recv().unwrap();
-            assert_eq!(accepted.lifecycle.phase, ActionPhase::Accepted);
-            assert_eq!(running.lifecycle.phase, ActionPhase::Running);
-            assert_eq!(done.lifecycle.phase, ActionPhase::Done);
-            assert_eq!(accepted.lifecycle.invocation, running.lifecycle.invocation);
-            assert_eq!(running.lifecycle.invocation, done.lifecycle.invocation);
-            ids.push(done.lifecycle.invocation.clone());
+            assert_eq!(lifecycle(&accepted).phase, ActionPhase::Accepted);
+            assert_eq!(lifecycle(&running).phase, ActionPhase::Running);
+            assert_eq!(lifecycle(&done).phase, ActionPhase::Done);
+            assert_eq!(
+                lifecycle(&accepted).invocation,
+                lifecycle(&running).invocation
+            );
+            assert_eq!(lifecycle(&running).invocation, lifecycle(&done).invocation);
+            ids.push(lifecycle(&done).invocation.clone());
             assert_eq!(done.delta.as_ref().unwrap().seq, seq);
             assert_eq!(
                 done.snapshot.entries["mic"],
@@ -250,10 +260,10 @@ mod tests {
             .map(|_| observer.events.try_recv().unwrap())
             .collect::<Vec<_>>();
         assert!(events.iter().all(|e| e.delta.is_none()));
-        assert_eq!(events[0].lifecycle.phase, ActionPhase::Accepted);
-        assert_eq!(events[1].lifecycle.phase, ActionPhase::Running);
+        assert_eq!(lifecycle(&events[0]).phase, ActionPhase::Accepted);
+        assert_eq!(lifecycle(&events[1]).phase, ActionPhase::Running);
         assert!(matches!(
-            events[2].lifecycle.phase,
+            lifecycle(&events[2]).phase,
             ActionPhase::Failed { .. }
         ));
     }

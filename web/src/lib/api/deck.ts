@@ -6,14 +6,24 @@ import type {
   RenderDiff,
   Request,
   RequestMethods,
+  StreamId,
   SurfaceDecl,
 } from '$lib/gen';
 import { version } from '../../../package.json';
-import { isDelta, isObject, isRenderDiff, isSnapshot, validWelcome } from './deck-wire';
+import {
+  isDelta,
+  isObject,
+  isRenderDiff,
+  isSnapshot,
+  knownString,
+  validWelcome,
+} from './deck-wire';
 
 interface DeckView {
   status: 'connecting' | 'online' | 'offline';
   controls: ControlRender[];
+  /** Omitted on Studio; null when the PC deck has no current machine. */
+  pc?: { machine: string; os: string } | null;
 }
 
 interface DeckConnection {
@@ -28,12 +38,12 @@ const initialDelay = 500;
 const maxDelay = 10000;
 const syncTimeout = 10000;
 
-function webSurface(): SurfaceDecl {
+function webSurface(stream: StreamId): SurfaceDecl {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   const grid = { cols: 4, rows: 3 };
   return {
     id: `web-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`,
-    kind: 'web',
+    kind: stream === 'pc' ? 'web-pc' : 'web',
     display: { type: 'rich' },
     grid,
     controls: Array.from({ length: grid.cols * grid.rows }, (_, i) => ({
@@ -45,7 +55,8 @@ function webSurface(): SurfaceDecl {
 }
 
 export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
-  const surface = webSurface();
+  const stream = new URLSearchParams(location.search).get('deck') === 'pc' ? 'pc' : 'mock';
+  const surface = webSurface(stream);
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
   const positions = new Map(surface.controls.map(({ id }, index) => [id, index]));
   const lifetime = new AbortController();
@@ -59,6 +70,16 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
   let stateSeq = 0;
   let renderSeq = 0;
   let controls: ControlRender[] = [];
+  let machine: string | undefined;
+  let os: string | undefined;
+
+  function publishView(status: DeckView['status']) {
+    const view: DeckView = { status, controls };
+    if (stream === 'pc') {
+      view.pc = status === 'online' && machine && os ? { machine, os } : null;
+    }
+    publish(view);
+  }
 
   function disconnect() {
     window.clearTimeout(timer);
@@ -73,7 +94,7 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
     disconnect();
     timer = window.setTimeout(retry, delay);
     delay = Math.min(delay * 2, maxDelay);
-    publish({ status: 'offline', controls });
+    publishView('offline');
   }
 
   function retry() {
@@ -95,7 +116,7 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
     socket.addEventListener('close', fail, { signal });
     socket.addEventListener('error', fail, { signal });
     timer = window.setTimeout(fail, syncTimeout);
-    publish({ status: 'connecting', controls });
+    publishView('connecting');
   }
 
   function send(message: Request | Notification): boolean {
@@ -119,7 +140,7 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
   function hello() {
     request('session.hello', {
       role: 'surface',
-      kind: 'web',
+      kind: surface.kind,
       protocol_version: 1,
       node_version: version,
       capabilities: { surfaces: [surface], actions: [], state: [], events: [] },
@@ -131,9 +152,9 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
     phase = 'snapshot';
     if (wasOnline) {
       timer = window.setTimeout(fail, syncTimeout);
-      publish({ status: 'connecting', controls });
+      publishView('connecting');
     }
-    request('state.snapshot', { stream: 'mock' });
+    request('state.snapshot', { stream });
   }
 
   function render(diff: RenderDiff) {
@@ -164,7 +185,7 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
     delay = initialDelay;
     controls = next;
     phase = 'online';
-    publish({ status: 'online', controls });
+    publishView('online');
   }
 
   function receive(message: unknown): boolean {
@@ -176,8 +197,12 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
         resync();
         return true;
       }
-      if (phase !== 'snapshot' || !isSnapshot(message.result)) return false;
+      if (phase !== 'snapshot' || !isSnapshot(message.result, stream)) return false;
       stateSeq = message.result.seq;
+      if (stream === 'pc') {
+        machine = knownString(message.result.entries.machine);
+        os = knownString(message.result.entries.os);
+      }
       phase = 'render';
       return true;
     }
@@ -187,9 +212,18 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
     if (phase !== 'online' && phase !== 'render') return true;
     if (method === 'state.delta') {
       if (!isDelta(params)) return false;
-      if (params.stream !== 'mock' || params.seq <= stateSeq) return true;
-      if (params.seq !== stateSeq + 1) resync();
+      if (params.stream !== stream || params.seq <= stateSeq) return true;
+      if (params.seq !== stateSeq + 1) {
+        resync();
+        return true;
+      }
       stateSeq = params.seq;
+      const { changes } = params;
+      if (stream === 'pc' && (changes.machine || changes.os)) {
+        if (changes.machine) machine = knownString(changes.machine);
+        if (changes.os) os = knownString(changes.os);
+        if (phase === 'online') publishView('online');
+      }
     } else if (method === 'render.diff') {
       if (!isRenderDiff(params)) return false;
       render(params);
@@ -246,7 +280,7 @@ export function connectDeck(publish: (view: DeckView) => void): DeckConnection {
     () => {
       paused = true;
       disconnect();
-      publish({ status: 'offline', controls });
+      publishView('offline');
     },
     { signal },
   );

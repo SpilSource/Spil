@@ -1,0 +1,166 @@
+mod session;
+
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+
+use anyhow::{Context, Result, bail, ensure};
+use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
+use spil_agent_core::Agent;
+use spil_platform::TrayStatus;
+use spil_protocol::{
+    Credential, Hello, Message, PROTOCOL_VERSION, RequestId, Role, Scope, SecretString,
+    methods::{self, SessionHello},
+};
+use tokio::{
+    net::TcpStream,
+    sync::Semaphore,
+    task::spawn_blocking,
+    time::{sleep, timeout},
+};
+use tokio_tungstenite::{
+    WebSocketStream, client_async_with_config,
+    tungstenite::{Message as Frame, protocol::WebSocketConfig},
+};
+
+type Socket = WebSocketStream<TcpStream>;
+
+const INITIAL_BACKOFF: Duration = Duration::from_millis(500);
+const MAX_BACKOFF: Duration = Duration::from_secs(10);
+const MAX_FRAME: usize = 64 * 1024;
+const MAX_ACTIONS: usize = 4;
+
+// Keep limits across connections: dropping a session cannot stop a blocking OS call.
+struct Workers {
+    agent: Agent,
+    actions: Arc<Semaphore>,
+    poll: Arc<Semaphore>,
+}
+
+pub(crate) async fn run(
+    agent: Agent,
+    hub: SocketAddr,
+    machine: String,
+    token: SecretString,
+) -> Result<()> {
+    let core = agent.clone();
+    let capabilities = spawn_blocking(move || {
+        core.set_status(TrayStatus::Offline);
+        core.capabilities()
+    })
+    .await?;
+    let hello = Hello {
+        role: Role::Agent,
+        kind: machine,
+        protocol_version: PROTOCOL_VERSION,
+        node_version: env!("CARGO_PKG_VERSION").into(),
+        capabilities,
+        credential: Some(Credential::Bearer { token }),
+    };
+    let workers = Workers {
+        agent: agent.clone(),
+        actions: Arc::new(Semaphore::new(MAX_ACTIONS)),
+        poll: Arc::new(Semaphore::new(1)),
+    };
+    let stop = shutdown(agent.clone());
+    tokio::pin!(stop);
+    let mut backoff = INITIAL_BACKOFF;
+    loop {
+        let connection = tokio::select! {
+            result = &mut stop => return result,
+            result = timeout(Duration::from_secs(10), connect(hub, &hello)) => result,
+        };
+        if let Ok(Ok(mut socket)) = connection {
+            backoff = INITIAL_BACKOFF;
+            status(&agent, TrayStatus::Connected).await?;
+            let stopped = tokio::select! {
+                result = &mut stop => Some(result),
+                _ = session::serve(&mut socket, &hello.kind, &workers) => None,
+            };
+            let _ = timeout(Duration::from_secs(1), socket.close(None)).await;
+            status(&agent, TrayStatus::Offline).await?;
+            if let Some(result) = stopped {
+                return result;
+            }
+        }
+        // Never log a transport error: a peer may echo credentials or action data.
+        eprintln!("Hub offline or session rejected; reconnecting in {backoff:?}");
+        tokio::select! {
+            result = &mut stop => return result,
+            () = sleep(backoff) => {}
+        }
+        backoff = (backoff * 2).min(MAX_BACKOFF);
+    }
+}
+
+async fn status(agent: &Agent, value: TrayStatus) -> Result<()> {
+    let agent = agent.clone();
+    spawn_blocking(move || agent.set_status(value)).await?;
+    Ok(())
+}
+
+async fn shutdown(agent: Agent) -> Result<()> {
+    #[cfg(unix)]
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    #[cfg(unix)]
+    let terminate = term.recv();
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    let tray = async {
+        loop {
+            let agent = agent.clone();
+            if spawn_blocking(move || agent.shutdown_requested()).await? {
+                return Ok(());
+            }
+            sleep(Duration::from_millis(200)).await;
+        }
+    };
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => Ok(result?),
+        _ = terminate => Ok(()),
+        result = tray => result,
+    }
+}
+
+async fn connect(hub: SocketAddr, hello: &Hello) -> Result<Socket> {
+    let tcp = TcpStream::connect(hub).await?;
+    tcp.set_nodelay(true)?;
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(MAX_FRAME))
+        .max_frame_size(Some(MAX_FRAME));
+    let (mut socket, _) =
+        client_async_with_config(format!("ws://{hub}/agent"), tcp, Some(config)).await?;
+    let id = RequestId::Number(1);
+    let request = methods::request::<SessionHello>(id.clone(), hello)?;
+    send(&mut socket, &request).await?;
+    let Message::Response(response) = receive(&mut socket).await? else {
+        bail!("missing welcome");
+    };
+    ensure!(response.id == Some(id), "unexpected response");
+    let welcome = methods::response_result::<SessionHello>(&response)?;
+    ensure!(
+        welcome.negotiated_version == PROTOCOL_VERSION
+            && welcome.node_id.as_str() == hello.kind
+            && welcome.scopes.contains(&Scope::Agent),
+        "invalid welcome"
+    );
+    Ok(socket)
+}
+
+async fn receive(socket: &mut Socket) -> Result<Message> {
+    loop {
+        match socket.next().await.context("connection closed")?? {
+            Frame::Text(text) => return Ok(serde_json::from_str(&text)?),
+            Frame::Ping(_) | Frame::Pong(_) => continue,
+            _ => bail!("connection closed or invalid frame"),
+        }
+    }
+}
+
+async fn send(socket: &mut Socket, message: &impl Serialize) -> Result<()> {
+    let frame = Frame::text(serde_json::to_string(message)?);
+    timeout(Duration::from_secs(5), socket.send(frame)).await??;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

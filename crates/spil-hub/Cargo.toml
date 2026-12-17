@@ -25,6 +25,7 @@ serde_json.workspace = true
 spil-model.workspace = true
 spil-protocol.workspace = true
 sqlx.workspace = true
+subtle.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true

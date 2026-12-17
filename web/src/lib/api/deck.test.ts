@@ -381,6 +381,99 @@ describe('web deck', () => {
   );
 });
 
+describe('PC deck', () => {
+  const entries = {
+    machine: { status: 'known', value: 'desk-linux' },
+    os: { status: 'known', value: 'linux' },
+  } satisfies StateSnapshot['entries'];
+  const pcSnapshot: StateSnapshot = { stream: 'pc', seq: 10, entries };
+
+  beforeEach(() => {
+    vi.stubGlobal('location', new URL('http://desk.local:7420/?deck=pc'));
+  });
+
+  function connected() {
+    const ws = start();
+    ws.open();
+    ws.reply(welcome);
+    return ws;
+  }
+
+  it('opts into a rich web-pc surface and requests the pc stream', () => {
+    const ws = connected();
+    expect(view.pc).toBeNull();
+    expect(ws.hello.kind).toBe('web-pc');
+    expect(ws.hello.capabilities.surfaces[0]).toMatchObject({
+      kind: 'web-pc',
+      display: { type: 'rich' },
+      grid: { cols: 4, rows: 3 },
+    });
+    expect(ws.hello.capabilities.surfaces[0]?.controls).toHaveLength(12);
+    expect(ws.sent[1]).toMatchObject({ method: 'state.snapshot', params: { stream: 'pc' } });
+    ws.reply(snapshot);
+    expect(view.status).toBe('offline');
+  });
+
+  it('tracks only current PC metadata while leaving controls to the hub', () => {
+    const ws = connected();
+    ws.reply(pcSnapshot);
+    ws.render(1);
+    expect(view.pc).toEqual({ machine: 'desk-linux', os: 'linux' });
+    const changes = { machine: { status: 'unknown' } } satisfies StateSnapshot['entries'];
+    ws.notify('state.delta', { stream: 'mock', seq: 11, changes });
+    ws.notify('state.delta', { stream: 'pc', seq: 10, changes });
+    expect(view.pc).toEqual({ machine: 'desk-linux', os: 'linux' });
+    ws.notify('state.delta', { stream: 'pc', seq: 11, changes });
+    expect(view.pc).toBeNull();
+    ws.notify('state.delta', {
+      stream: 'pc',
+      seq: 12,
+      changes: { os: { status: 'known', value: 'windows' } },
+    });
+    expect(view.pc).toBeNull();
+    ws.notify('state.delta', {
+      stream: 'pc',
+      seq: 13,
+      changes: { machine: { status: 'known', value: 'desk-windows' } },
+    });
+    expect(view.pc).toEqual({ machine: 'desk-windows', os: 'windows' });
+    expect(view.controls).toEqual(buttons());
+    ws.close();
+    expect(view.pc).toBeNull();
+    expect(view.status).toBe('offline');
+  });
+
+  it('clears the machine during resync and replaces missing entries on a new snapshot', () => {
+    const ws = connected();
+    ws.reply(pcSnapshot);
+    ws.render(1);
+    ws.notify('state.delta', { stream: 'pc', seq: 12, changes: {} });
+    expect(view.status).toBe('connecting');
+    expect(view.pc).toBeNull();
+    expect(ws.sent[2]).toMatchObject({ method: 'state.snapshot', params: { stream: 'pc' } });
+    ws.reply({ ...pcSnapshot, seq: 12, entries: { machine: entries.machine } });
+    ws.render(2);
+    expect(view.status).toBe('online');
+    expect(view.pc).toBeNull();
+  });
+
+  it.each([
+    { ...entries, machine: { status: 'known', value: 42 } },
+    { ...entries, os: { status: 'known', value: null } },
+    { ...entries, os: { status: 'unknown' } },
+    {},
+  ] satisfies StateSnapshot['entries'][])(
+    'treats incomplete PC identity as offline: %j',
+    (data) => {
+      const ws = connected();
+      ws.reply({ ...pcSnapshot, entries: data });
+      ws.render(1);
+      expect(view.status).toBe('online');
+      expect(view.pc).toBeNull();
+    },
+  );
+});
+
 describe('connection lifecycle', () => {
   it('backs off after failures, caps the delay, and resets after a full sync', () => {
     const ws = synced();

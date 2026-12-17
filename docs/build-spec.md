@@ -5,11 +5,13 @@ spindle or central axis. It is a lightweight self-hosted control deck: a browser
 (primarily an iPad) triggers actions across PCs, OBS, Home Assistant and other
 services. Every surface reflects the same live state.
 
-Work one milestone at a time. Keep the repo buildable and tested. **Stop for
+Work one milestone at a time. Keep the repo buildable and tested. **Record a
 review after each milestone** with what was built, run instructions, test
 results, decisions and open questions. Choose the simplest consistent option
 for ambiguities and record it in [decisions.md](decisions.md). Track work in
 [progress.md](progress.md) and out-of-scope issues in [followups.md](followups.md).
+The original pause after each review was superseded during M2 by the instruction
+to continue through all milestones.
 
 ## Milestones
 

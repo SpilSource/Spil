@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use super::locked;
@@ -85,11 +86,13 @@ struct VolumeState {
 #[derive(Debug, Clone)]
 pub struct FakeVolume {
     state: Arc<Mutex<VolumeState>>,
+    apps: Arc<Mutex<BTreeMap<String, VolumeState>>>,
 }
 
 impl Default for FakeVolume {
     fn default() -> Self {
         Self {
+            apps: Arc::default(),
             state: Arc::new(Mutex::new(VolumeState {
                 level: 0.5,
                 muted: false,
@@ -99,6 +102,35 @@ impl Default for FakeVolume {
 }
 
 impl Volume for FakeVolume {
+    fn supports_app_volume(&self) -> bool {
+        true
+    }
+
+    fn set_app_volume(&self, app: &str, level: f32) -> Result<(), PlatformError> {
+        if !(0.0..=1.0).contains(&level) {
+            return Err(PlatformError::InvalidArgument("invalid volume".into()));
+        }
+        locked(&self.apps)
+            .entry(app.into())
+            .or_insert(VolumeState {
+                level: 1.0,
+                muted: false,
+            })
+            .level = level;
+        Ok(())
+    }
+
+    fn set_app_muted(&self, app: &str, muted: bool) -> Result<(), PlatformError> {
+        locked(&self.apps)
+            .entry(app.into())
+            .or_insert(VolumeState {
+                level: 1.0,
+                muted: false,
+            })
+            .muted = muted;
+        Ok(())
+    }
+
     fn volume(&self) -> Result<f32, PlatformError> {
         Ok(locked(&self.state).level)
     }
@@ -127,6 +159,19 @@ impl Volume for FakeVolume {
 mod tests {
     use super::*;
     use crate::{Key, KeyChord, Modifier};
+
+    #[test]
+    fn app_mixer_does_not_change_master() {
+        let mixer = FakeVolume::default();
+        assert!(mixer.supports_app_volume());
+        mixer.set_app_volume("music", 0.25).unwrap();
+        mixer.set_app_muted("music", true).unwrap();
+        assert!(mixer.set_app_volume("music", f32::NAN).is_err());
+        assert_eq!(locked(&mixer.apps)["music"].level, 0.25);
+        assert!(locked(&mixer.apps)["music"].muted);
+        assert_eq!(mixer.volume().unwrap(), 0.5);
+        assert!(!mixer.is_muted().unwrap());
+    }
 
     #[test]
     fn input_records_events_in_order() {

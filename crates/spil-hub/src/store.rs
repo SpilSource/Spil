@@ -77,6 +77,16 @@ impl Store {
         terminal: &ActionLifecycle,
         snapshot: &StateSnapshot,
     ) -> Result<(), StoreError> {
+        self.record(action, terminal, Some(snapshot)).await
+    }
+
+    /// Real machine state is always ephemeral. Only the demo restores a snapshot.
+    pub(crate) async fn record(
+        &self,
+        action: &ActionInvoke,
+        terminal: &ActionLifecycle,
+        snapshot: Option<&StateSnapshot>,
+    ) -> Result<(), StoreError> {
         if action.invocation != terminal.invocation {
             return Err(StoreError::InvalidTerminal);
         }
@@ -92,7 +102,7 @@ impl Store {
             .map(i64::try_from)
             .transpose()
             .map_err(|_| StoreError::TimestampOutOfRange)?;
-        let snapshot = serde_json::to_string(snapshot)?;
+        let snapshot = snapshot.map(serde_json::to_string).transpose()?;
         let mut connection = self.connection.lock().await;
         let mut tx = connection.begin().await?;
 
@@ -110,10 +120,12 @@ impl Store {
         if inserted.rows_affected() == 0 {
             return Err(StoreError::DuplicateInvocation);
         }
-        sqlx::query("UPDATE hub SET snapshot = ? WHERE id = 1 RETURNING id")
-            .bind(snapshot)
-            .fetch_one(&mut *tx)
-            .await?;
+        if let Some(snapshot) = snapshot {
+            sqlx::query("UPDATE hub SET snapshot = ? WHERE id = 1 RETURNING id")
+                .bind(snapshot)
+                .fetch_one(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }

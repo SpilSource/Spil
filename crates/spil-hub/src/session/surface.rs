@@ -6,7 +6,6 @@ use spil_protocol::{
     InputKind, RenderDiff, StateSnapshot, SurfaceDecl,
 };
 
-use crate::deck::Deck;
 use crate::state::MAX_SEQUENCE;
 
 pub(super) struct Surface {
@@ -46,7 +45,7 @@ impl Surface {
     }
 
     pub(super) fn update(&mut self, layout: SurfaceDecl) -> bool {
-        if layout.id != self.layout.id {
+        if layout.id != self.layout.id || layout.kind != self.layout.kind {
             return false;
         }
         let Ok(mut next) = Self::new(layout) else {
@@ -57,9 +56,17 @@ impl Surface {
         true
     }
 
+    pub(super) fn pc(&self) -> bool {
+        self.layout.kind == "web-pc"
+    }
+
     pub(super) fn reset(&mut self) {
         self.pressed.clear();
         self.previous.clear();
+    }
+
+    pub(super) fn cancel_presses(&mut self) {
+        self.pressed.clear();
     }
 
     pub(super) fn input(&mut self, input: InputEvent) -> Option<usize> {
@@ -83,7 +90,7 @@ impl Surface {
 
     pub(super) fn render(
         &mut self,
-        deck: &Deck,
+        render: impl Fn(usize, &StateSnapshot, Activity) -> ControlContent,
         snapshot: &StateSnapshot,
         action: Option<(usize, Activity)>,
     ) -> Result<Option<RenderDiff>, ErrorObject> {
@@ -92,7 +99,7 @@ impl Surface {
             let activity = action
                 .filter(|(i, _)| *i == index)
                 .map_or(Activity::Idle, |(_, activity)| activity);
-            let content = deck.render(index, snapshot, activity);
+            let content = render(index, snapshot, activity);
             if self.previous.get(index) == Some(&content) {
                 continue;
             }

@@ -9,7 +9,8 @@ export default defineConfig({
   webServer: [
     {
       cwd: '..',
-      command: `cargo +stable run -j 4 -p spil-hub -- --bind ${hub} --database :memory:`,
+      command: `cargo +stable run -j 4 -p spil-hub -- --bind ${hub} --database :memory: --pc-members desk-linux,desk-windows`,
+      env: { SPIL_AGENT_TOKEN: '0123456789abcdef0123456789abcdef' },
       url: `http://${hub}/api/health`,
       timeout: 300_000,
     },

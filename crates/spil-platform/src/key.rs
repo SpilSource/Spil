@@ -30,7 +30,16 @@ pub enum NamedKey {
     Left,
     Right,
     /// F1 to F24.
-    Function(u8),
+    Function(#[serde(deserialize_with = "function_key")] u8),
+}
+
+fn function_key<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
+    match u8::deserialize(deserializer)? {
+        key @ 1..=24 => Ok(key),
+        _ => Err(serde::de::Error::custom(
+            "expected a function key from F1 to F24",
+        )),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -80,6 +89,14 @@ impl KeyChord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_physical_function_keys_are_accepted() {
+        for n in [0, 1, 24, 25, 255] {
+            let key = serde_json::from_value::<NamedKey>(serde_json::json!({"function":n}));
+            assert_eq!(key.is_ok(), (1..=24).contains(&n), "F{n}");
+        }
+    }
 
     #[test]
     fn chord_collects_unique_modifiers() {

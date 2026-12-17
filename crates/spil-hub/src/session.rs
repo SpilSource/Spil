@@ -29,13 +29,30 @@ pub(crate) async fn upgrade(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> HttpResponse {
-    if !origin_allowed(&headers) {
+    if !origin_allowed(&headers) || (state.pc.is_some() && !local_host(&headers)) {
         return StatusCode::FORBIDDEN.into_response();
     }
     upgrade
         .max_message_size(64 * 1024)
         .max_frame_size(64 * 1024)
         .on_upgrade(move |socket| serve(socket, state))
+}
+
+// A Host controlled by another origin (e.g. after a DNS change) must not
+// acquire loopback PC controls just because that origin matches itself.
+pub(crate) fn local_host(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok())
+        .and_then(|host| host.parse::<axum::http::uri::Authority>().ok())
+        .is_some_and(|authority| {
+            let host = authority.host();
+            host.eq_ignore_ascii_case("localhost")
+                || host == "[::1]"
+                || host
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|addr| addr.is_loopback())
+        })
 }
 
 fn origin_allowed(headers: &HeaderMap) -> bool {
@@ -154,10 +171,18 @@ impl Session {
         match request.method.as_str() {
             StateSnapshotMethod::NAME => {
                 let params = methods::request_params::<StateSnapshotMethod>(&request)?;
-                if params.stream.as_str() != "mock" {
-                    return Err(ErrorObject::invalid_params("unknown stream"));
-                }
-                let sub = self.hub.subscribe().await.ok_or_else(hub_unavailable)?;
+                let sub = match (surface.pc(), params.stream.as_str()) {
+                    (true, "pc") => {
+                        self.hub
+                            .pc
+                            .as_ref()
+                            .ok_or_else(hub_unavailable)?
+                            .subscribe()
+                            .await
+                    }
+                    (false, "mock") => self.hub.subscribe().await.ok_or_else(hub_unavailable)?,
+                    _ => return Err(ErrorObject::invalid_params("unknown stream")),
+                };
                 let response = methods::respond::<StateSnapshotMethod>(request.id, &sub.snapshot)
                     .map_err(encoding)?;
                 surface.reset();
@@ -183,7 +208,7 @@ impl Session {
         if hello.role != Role::Surface || hello.credential.is_some() {
             return Err(ErrorObject::new(
                 code::FORBIDDEN,
-                "only demo surfaces are supported",
+                "expected a surface session",
             ));
         }
         let negotiated_version = negotiate(PROTOCOL_VERSION, hello.protocol_version)
@@ -194,6 +219,9 @@ impl Session {
             .try_into()
             .map_err(|_| ErrorObject::invalid_params("declare one surface"))?;
         let surface = Surface::new(layout)?;
+        if surface.pc() && self.hub.pc.is_none() {
+            return Err(ErrorObject::new(code::FORBIDDEN, "PC deck is disabled"));
+        }
         let node = getrandom::u64().map_err(|_| hub_unavailable())?;
         let welcome = Welcome {
             negotiated_version,
@@ -209,7 +237,7 @@ impl Session {
 
     async fn notify(&mut self, notification: Notification) -> Output {
         let mut messages = Vec::new();
-        let (Some(surface), Some(_)) = (&mut self.surface, &self.subscription) else {
+        let (Some(surface), Some(sub)) = (&mut self.surface, &self.subscription) else {
             return Ok(messages);
         };
         match notification.method.as_str() {
@@ -217,9 +245,13 @@ impl Session {
                 if let Ok(input) =
                     methods::notification_params::<InputEventNotification>(&notification)
                     && let Some(index) = surface.input(input)
-                    && !self.hub.press(index).await
                 {
-                    return Err(hub_unavailable());
+                    if surface.pc() {
+                        let pc = self.hub.pc.as_ref().ok_or_else(hub_unavailable)?;
+                        pc.press(index, &sub.snapshot).await?;
+                    } else if !self.hub.press(index).await {
+                        return Err(hub_unavailable());
+                    }
                 }
             }
             SurfaceUpdate::NAME => {
@@ -235,19 +267,31 @@ impl Session {
     }
 
     fn reflect(&mut self, event: Arc<Event>) -> Output {
-        let mut messages = vec![notify::<ActionLifecycleNotification>(&event.lifecycle)?];
+        let mut messages = Vec::new();
+        let activity = if let Some((index, lifecycle)) = &event.action {
+            messages.push(notify::<ActionLifecycleNotification>(lifecycle)?);
+            let status = match lifecycle.phase {
+                ActionPhase::Accepted | ActionPhase::Running => Activity::Pending,
+                ActionPhase::Done => Activity::Done,
+                ActionPhase::Failed { .. } => Activity::Failed,
+            };
+            Some((*index, status))
+        } else {
+            None
+        };
         if let Some(delta) = &event.delta {
+            if delta.stream.as_str() == "pc"
+                && let Some(surface) = self.surface.as_mut()
+            {
+                // A gesture belongs to the machine and focused app seen on down.
+                surface.cancel_presses();
+            }
             messages.push(notify::<StateDeltaNotification>(delta)?);
         }
         if let Some(sub) = &mut self.subscription {
             sub.snapshot = Arc::clone(&event.snapshot);
         }
-        let activity = match event.lifecycle.phase {
-            ActionPhase::Accepted | ActionPhase::Running => Activity::Pending,
-            ActionPhase::Done => Activity::Done,
-            ActionPhase::Failed { .. } => Activity::Failed,
-        };
-        self.render(Some((event.index, activity)), &mut messages)?;
+        self.render(activity, &mut messages)?;
         Ok(messages)
     }
 
@@ -256,10 +300,19 @@ impl Session {
         action: Option<(usize, Activity)>,
         messages: &mut Vec<Message>,
     ) -> Result<(), ErrorObject> {
-        if let (Some(surface), Some(sub)) = (&mut self.surface, &self.subscription)
-            && let Some(diff) = surface.render(&self.hub.deck, &sub.snapshot, action)?
-        {
-            messages.push(notify::<RenderDiffNotification>(&diff)?);
+        if let (Some(surface), Some(sub)) = (&mut self.surface, &self.subscription) {
+            let pc = if surface.pc() {
+                self.hub.pc.as_ref()
+            } else {
+                None
+            };
+            let render = |i, state: &_, activity| match pc {
+                Some(pc) => pc.bindings.render(i, state, activity),
+                None => self.hub.deck.render(i, state, activity),
+            };
+            if let Some(diff) = surface.render(render, &sub.snapshot, action)? {
+                messages.push(notify::<RenderDiffNotification>(&diff)?);
+            }
         }
         Ok(())
     }

@@ -2,6 +2,7 @@
 
 pub mod api;
 mod deck;
+mod pc;
 mod session;
 mod state;
 mod store;
@@ -11,10 +12,11 @@ mod web;
 use ts_rs::TS;
 
 pub use deck::DeckError;
+pub use pc::{PcBindings, PcError};
 pub use state::{AppState, HubError};
 pub use store::StoreError;
 
-/// Builds the hub's HTTP application: the JSON API plus its OpenAPI document.
+/// Builds the HTTP API, surface and agent sockets and optional embedded deck.
 pub fn app(state: AppState) -> axum::Router {
     let api = api::router()
         .with_oas_route(api::openapi(), api::OPENAPI_ROUTE)
@@ -22,6 +24,7 @@ pub fn app(state: AppState) -> axum::Router {
         .finish();
     let router = axum::Router::new()
         .route("/ws", axum::routing::get(session::upgrade))
+        .route("/agent", axum::routing::get(pc::upgrade))
         .with_state(state)
         .merge(api);
     #[cfg(feature = "embed-web")]

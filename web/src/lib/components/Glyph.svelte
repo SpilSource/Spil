@@ -53,6 +53,42 @@
     <rect x="21" y="16.5" width="7.5" height="12" rx="3" />
   {:else if name === 'coffee'}
     <path d="M4 11h19v7a9.5 9.5 0 0 1-19 0zm19 1h2a4.5 4.5 0 0 1 0 9h-2.5M8 3v3m5.5-3v3M19 3v3" />
+  {:else if name === 'play'}
+    <path d="M8 4.5 27 16 8 27.5Z" />
+  {:else if name === 'skip-back'}
+    <path d="M6 5v22M26 5 10 16l16 11Z" />
+  {:else if name === 'skip-forward'}
+    <path d="M26 5v22M6 5l16 11L6 27Z" />
+  {:else if name === 'stop'}
+    <rect x="6" y="6" width="20" height="20" rx="2" />
+  {:else if name === 'volume-down' || name === 'volume-up' || name === 'mute'}
+    <path d="M3 11h6l7-6v22l-7-6H3Z" />
+    {#if name === 'mute'}
+      <path d="m21 12 8 8m0-8-8 8" />
+    {:else}
+      <path d="M21 16h9" />
+      {#if name === 'volume-up'}
+        <path d="M25.5 11.5v9" />
+      {/if}
+    {/if}
+  {:else if name === 'focus'}
+    <path
+      d="M4 11V7a3 3 0 0 1 3-3h4m10 0h4a3 3 0 0 1 3 3v4m0 10v4a3 3 0 0 1-3 3h-4m-10 0H7a3 3 0 0 1-3-3v-4"
+    />
+    <circle cx="16" cy="16" r="5" />
+  {:else if name === 'terminal'}
+    <rect x="2.5" y="5" width="27" height="22" rx="3" />
+    <path d="m8 11 5 5-5 5m8 0h7" />
+  {:else if name === 'keyboard'}
+    <rect x="2" y="6" width="28" height="20" rx="3" />
+    <path d="M7 11h1m4 0h1m4 0h1m4 0h2M7 16h2m4 0h1m4 0h1m4 0h1M10 21h12" />
+  {:else if name === 'text'}
+    <path d="M5 10V5h22v5M16 5v22m-5 0h10" />
+  {:else if name === 'sliders'}
+    <path d="M4 7h3m6 0h15M4 16h15m6 0h3M4 25h6m6 0h12" />
+    <circle cx="10" cy="7" r="3" />
+    <circle cx="22" cy="16" r="3" />
+    <circle cx="13" cy="25" r="3" />
   {:else}
     <rect x="5" y="5" width="22" height="22" rx="6" />
   {/if}

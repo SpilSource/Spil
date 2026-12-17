@@ -5,6 +5,7 @@
   import { keepScreenAwake } from '$lib/components/keepScreenAwake';
 
   let view = $state.raw<DeckView>({ status: 'connecting', controls: [] });
+  const title = $derived(view.pc === undefined ? 'Studio' : 'PC');
   let deck: DeckConnection;
   const statuses = { connecting: 'Connecting', online: 'Connected', offline: 'Offline' };
 
@@ -20,6 +21,10 @@
   onMount(keepScreenAwake);
 </script>
 
+<svelte:head>
+  <title>{title} · Spil</title>
+</svelte:head>
+
 <main>
   <header>
     <div class="brand">
@@ -31,16 +36,22 @@
       </svg>
       Spil
     </div>
-    <h1>Studio</h1>
-    <span class="mode">Demo</span>
-    <span role="status" aria-live="polite" data-status={view.status}>
-      {statuses[view.status]}
+    <h1>{title}</h1>
+    {#if view.pc === undefined}
+      <span class="mode">Demo</span>
+    {:else}
+      <span class="mode machine" role="status" aria-label="Machine">
+        {view.pc ? `${view.pc.machine} · ${view.pc.os}` : 'Machine offline'}
+      </span>
+    {/if}
+    <span role="status" aria-label="Hub" aria-live="polite" data-status={view.status}>
+      {view.pc === undefined ? statuses[view.status] : `Hub ${statuses[view.status].toLowerCase()}`}
     </span>
   </header>
 
   {#if view.status === 'offline'}
     <div class="notice">
-      Studio hub unavailable
+      {title} hub unavailable
       <button
         type="button"
         onclick={() => {
@@ -70,7 +81,7 @@
       {/each}
     </div>
   {:else if view.status === 'connecting'}
-    <div class="notice">Connecting to the Studio hub…</div>
+    <div class="notice">Connecting to the {title} hub…</div>
   {/if}
 </main>
 
@@ -91,7 +102,7 @@
 
   header,
   .brand,
-  [role='status'] {
+  [data-status] {
     display: flex;
     align-items: center;
     line-height: 1;
@@ -134,7 +145,12 @@
     letter-spacing: 0.08em;
   }
 
-  [role='status'] {
+  .machine {
+    text-transform: none;
+    overflow-wrap: anywhere;
+  }
+
+  [data-status] {
     --signal: var(--warning);
     margin-left: auto;
     color: var(--text-muted);
@@ -142,7 +158,7 @@
     font-weight: 550;
   }
 
-  [role='status']::before {
+  [data-status]::before {
     content: '';
     width: 0.55em;
     height: 0.55em;
@@ -206,7 +222,7 @@
 
     header,
     .brand,
-    [role='status'] {
+    [data-status] {
       gap: var(--space-2);
     }
 

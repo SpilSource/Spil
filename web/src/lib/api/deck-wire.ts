@@ -5,6 +5,8 @@ import type {
   Scope,
   StateDelta,
   StateSnapshot,
+  StateValue,
+  StreamId,
   Tone,
 } from '$lib/gen';
 
@@ -40,10 +42,14 @@ function validEntries(entries: unknown): boolean {
   );
 }
 
-export function isSnapshot(value: unknown): value is StateSnapshot {
+export function knownString(entry: StateValue | undefined): string | undefined {
+  return entry?.status === 'known' && typeof entry.value === 'string' ? entry.value : undefined;
+}
+
+export function isSnapshot(value: unknown, stream: StreamId): value is StateSnapshot {
   return (
     isObject(value) &&
-    value.stream === 'mock' &&
+    value.stream === stream &&
     isSequence(value.seq) &&
     validEntries(value.entries)
   );

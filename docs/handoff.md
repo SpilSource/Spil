@@ -1,10 +1,10 @@
-# Handoff: Milestone 1 (ready for review)
+# Handoff: Milestone 2 verified
 
 State as of 2026-12-17. Read this first, then `docs/decisions.md` (why things are the way they are), `docs/followups.md` (known gaps) and `docs/design/asset-sources.md` (approved asset design).
 
 ## Working rules
 
-- Build milestone by milestone (0–12) from the [build spec](build-spec.md). Stop for review after each milestone.
+- Build milestone by milestone (0–12) from the [build spec](build-spec.md). The user authorized continuous execution during M2: verify and record each review checkpoint, then continue.
 - Strict TDD: watch a test fail on an assertion (not only on a compile error) before writing the code.
 - Use the latest dependency versions, pinned in the root `Cargo.toml` `[workspace.dependencies]`. Crates use `x.workspace = true`.
 - Rust: `cargo +stable ...` with `-j 4`. Do not set `CARGO_TARGET_DIR`.
@@ -20,27 +20,26 @@ State as of 2026-12-17. Read this first, then `docs/decisions.md` (why things ar
 | `crates/spil-protocol` | Done: JSON-RPC envelope, version negotiation, handshake, capabilities, surfaces, state stream (`SequenceTracker`), actions, input, render, `AssetHash`, method table (`methods::method_ts_signatures`), `export_typescript`. |
 | `crates/spil-model` | Done: config model (ids, assets, secrets, conditions with Kleene logic, buttons, pages, profiles, contexts, machines, validation), `schema::json_schemas()`, `schema::export_typescript`. |
 | `crates/spil-platform` | Done: platform traits, `Unsupported`, `Platform` bundle with `capabilities()`, `fakes` feature. |
-| `crates/spil-platform-{linux,windows,macos}` | Linux and Windows: `Paths` and `Shell`. macOS: everything Unsupported by design. |
+| `crates/spil-platform-{linux,windows,macos}` | Linux and Windows: desktop media, volume, input, focus, tray, notifications, paths and shell. macOS: Unsupported by design. |
 | `crates/spil-hub` | `/api/health`, `/api/openapi.json`, `/ws`, demo connector, authoritative state and SQLite journal. `--bind` / `SPIL_BIND` default `127.0.0.1:7420`, `--database` default `spil.db`. `embed-web` serves the built deck. |
-| `crates/spil-agent` | `spil-agent capabilities [--json]`. |
+| `crates/spil-agent`, `spil-agent-core` | `capabilities [--json]`, `run --machine desk`, outbound connection, local approval, dispatch and state. |
 | `crates/spil-cli` | `spil [--hub URL] health\|version`. |
-| `crates/spil-agent-core`, `spil-connector-sdk`, `spil-connectors`, `spil-surface-sdk` | Empty skeletons (doc line only), filled in by later milestones. |
+| `crates/spil-connector-sdk`, `spil-connectors`, `spil-surface-sdk` | Empty skeletons (doc line only), filled in by later milestones. |
 | `xtask` | `cargo +stable xtask codegen [--check]` generates and verifies the TS contracts and six JSON Schemas. |
 | `web/` | Svelte 5 + Vite + strict TS. Responsive Studio deck, WebSocket client, Vitest, Playwright and a strict gzipped JS+CSS budget below 250 KB. |
 | `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, codegen drift, Rust tests, six-target builds embedding one Vite artifact, frontend checks and Playwright. |
 
-## M1 review
+## M2 review
 
 The [quickstart](../README.md) covers all three binaries, the web UI, generation and checks.
 The [progress log](progress.md) records verification and implementation commits.
 Try pressing a key with two browser tabs open, closing and reopening a tab, then
 restarting the hub against the same SQLite file. State and hub identity persist.
 
-The browser sends `session.hello` then requests `state.snapshot` on stream `mock`.
-Only validated rich button surfaces can control the demo. This milestone uses
-simulated equipment and an unauthenticated local server. The next milestone is
-the Linux/Windows agent. Its local shell/input approval gate must be in place
-before enabling any real commands. Pairing and mTLS belong to M3.
+The [agent guide](agent-startup.md) covers user-session startup, optional PC
+controls and local policy. `/?deck=pc` selects the `pc` stream. `/agent` is
+outbound from a desktop and uses a local bootstrap token. M3 adds pairing,
+discovery, scoped devices and mTLS. Keep local approval independent of the hub.
 
 Review the six-target CI matrix after publishing. The project license is still undecided.
 

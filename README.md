@@ -1,6 +1,7 @@
 # Spil
 
-Spil is a self-hosted control deck for browsers and PCs. **Milestone 1** includes
+Spil is a self-hosted control deck for browsers and PCs. **Milestone 2** adds
+an opt-in [desktop agent and PC deck](docs/agent-startup.md). The default is
 a working Studio demo: 12 touch controls backed by a mock connector. Open two
 tabs and press **Microphone** in one to see both change. The demo simulates
 equipment; it doesn't access your real microphone, camera, or apps.
@@ -57,9 +58,27 @@ cargo +stable run -j 4 -p spil-agent -- capabilities --json
 To change the address, use `--bind` or `SPIL_BIND` on the hub and `--hub` or
 `SPIL_HUB` on the CLI.
 
-The agent reports local capabilities and exits. Omit `--json` for plain text.
-Linux and Windows support `paths` and `shell`; macOS currently reports all
-capabilities as unsupported.
+The `capabilities` command reports platform support. Omit `--json` for plain
+text. Linux/Hyprland and Windows have desktop backends. macOS remains a stub.
+
+### PC deck (local preview)
+
+With the web UI built, stop the demo hub, then run in one POSIX shell:
+
+```sh
+export SPIL_AGENT_TOKEN="$(openssl rand -hex 32)"
+cargo +stable build -j 4 --locked -p spil-agent -p spil-hub --features spil-hub/embed-web
+target/debug/spil-hub --pc-members desk-linux,desk-windows &
+hub_pid=$!
+target/debug/spil-agent run --machine desk-linux
+kill "$hub_pid"
+```
+
+Open [PC controls](http://127.0.0.1:7420/?deck=pc) while the agent is running.
+Only the selected machine's supported actions are available. Ctrl+C stops
+the foreground agent. Both programs run on the same PC until pairing in M3.
+See [agent startup](docs/agent-startup.md) for Windows login, a systemd user
+unit, tray approvals and optional shortcuts.
 
 ## Code generation
 

@@ -12,6 +12,12 @@ pub(crate) struct Args {
     /// Path to the hub SQLite database, or :memory: for a disposable session
     #[arg(long, default_value = "spil.db")]
     pub(crate) database: PathBuf,
+    /// Enable the local PC deck with a comma-separated group in priority order
+    #[arg(long, value_delimiter = ',')]
+    pub(crate) pc_members: Vec<String>,
+    /// Optional JSON bindings for the last four PC buttons
+    #[arg(long, requires = "pc_members")]
+    pub(crate) pc_actions: Option<PathBuf>,
 }
 
 #[cfg(test)]
@@ -70,6 +76,12 @@ mod tests {
     fn database_accepts_an_explicit_path() {
         let args = Args::try_parse_from(["spil-hub", "--database", ":memory:"]);
         assert_eq!(args.unwrap().database, PathBuf::from(":memory:"));
+    }
+
+    #[test]
+    fn accepts_the_dual_boot_group() {
+        let result = Args::try_parse_from(["spil-hub", "--pc-members", "desk-linux,desk-windows"]);
+        assert_eq!(result.unwrap().pc_members, ["desk-linux", "desk-windows"]);
     }
 
     #[test]

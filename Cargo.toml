@@ -9,6 +9,7 @@ rust-version = "1.94"
 publish = false
 
 [workspace.dependencies]
+spil-agent-core = { path = "crates/spil-agent-core" }
 spil-protocol = { path = "crates/spil-protocol" }
 spil-model = { path = "crates/spil-model" }
 spil-hub = { path = "crates/spil-hub" }
@@ -23,6 +24,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 futures-util = { version = "0.3.34", features = ["sink"] }
 getrandom = { version = "0.4.4", features = ["std"] }
 http-body-util = "0.1.5"
+ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rovo = "0.4.21"
 rust-embed = { version = "8.14.0", features = ["deterministic-timestamps", "debug-embed", "mime-guess"] }
@@ -30,7 +32,9 @@ schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.1.0"
 serde_json = "1.0.157"
+sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
+subtle = "2.6.1"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 time = { version = "0.3.55", default-features = false, features = ["parsing"] }
@@ -41,6 +45,8 @@ tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 ts-rs = { version = "12.0.1", features = ["serde-json-impl", "no-serde-warnings"] }
 url = "2.5.9"
+wayland-client = "0.31.15"
+windows = { version = "0.101.0", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
