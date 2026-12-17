@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Machines",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/MachineGroup"
+  },
+  "$defs": {
+    "MachineGroup": {
+      "description": "Named set of machines that a connector or button can target together.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/MachineGroupId"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "description": "Free-form note; takes the place of YAML comments, which the UI does not preserve.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "members"
+      ]
+    },
+    "MachineGroupId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    }
+  }
+}

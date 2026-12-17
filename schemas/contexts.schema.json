@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Contexts",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/Context"
+  },
+  "$defs": {
+    "Condition": {
+      "description": "A boolean-ish expression over state, evaluated with three-valued logic.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "all"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "any"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/Condition"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "not"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "eq": true,
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "eq"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ne": true,
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "ne"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "array",
+              "items": true
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "in"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "gt": {
+              "type": "number",
+              "format": "double"
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "gt"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "lt": {
+              "type": "number",
+              "format": "double"
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "lt"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "gte": {
+              "type": "number",
+              "format": "double"
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "gte"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "lte": {
+              "type": "number",
+              "format": "double"
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "lte"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "exists": {
+              "type": "boolean"
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "exists"
+          ]
+        }
+      ]
+    },
+    "Context": {
+      "description": "Selects `profile` while `when` holds; the highest `priority` among matching contexts wins.",
+      "type": "object",
+      "properties": {
+        "debounce_ms": {
+          "description": "How long the condition must stay stable before the profile switches.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "$ref": "#/$defs/ContextId"
+        },
+        "notes": {
+          "description": "Free-form note; takes the place of YAML comments, which the UI does not preserve.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "priority": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "profile": {
+          "$ref": "#/$defs/ProfileId"
+        },
+        "when": {
+          "$ref": "#/$defs/Condition"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "profile",
+        "when"
+      ]
+    },
+    "ContextId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "ProfileId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "StatePath": {
+      "description": "Fully qualified state key `<source>.<key>`, e.g. `desk-pc.os` or `ha.sensor.co2`.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*\\.[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
+    }
+  }
+}

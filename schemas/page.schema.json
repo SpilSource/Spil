@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Page",
+  "type": "object",
+  "properties": {
+    "grid": {
+      "description": "Without a grid, placements are not bounds-checked.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GridSize"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "id": {
+      "$ref": "#/$defs/PageId"
+    },
+    "notes": {
+      "description": "Free-form note; takes the place of YAML comments, which the UI does not preserve.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "placements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Placement"
+      }
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id"
+  ],
+  "$defs": {
+    "ButtonId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "Cell": {
+      "description": "Zero-based grid position; `col` grows rightwards and `row` downwards.",
+      "type": "object",
+      "properties": {
+        "col": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "row": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "col",
+        "row"
+      ]
+    },
+    "GridSize": {
+      "type": "object",
+      "properties": {
+        "cols": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "rows": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cols",
+        "rows"
+      ]
+    },
+    "PageId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "Placement": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/Cell"
+        },
+        "button": {
+          "$ref": "#/$defs/ButtonId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "button",
+        "at"
+      ]
+    }
+  }
+}

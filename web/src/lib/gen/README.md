@@ -1,1 +1,2 @@
-Files in this directory are generated from Rust types by the xtask. Do not edit by hand.
+Generated from Rust types; do not edit by hand.
+Run `cargo +stable xtask codegen` from the repository root to regenerate.

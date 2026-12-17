@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Profile",
+  "type": "object",
+  "properties": {
+    "dock": {
+      "description": "A page whose placements are shown on every page of the profile.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PageId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "extends": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProfileId"
+      }
+    },
+    "home": {
+      "$ref": "#/$defs/PageId"
+    },
+    "id": {
+      "$ref": "#/$defs/ProfileId"
+    },
+    "notes": {
+      "description": "Free-form note; takes the place of YAML comments, which the UI does not preserve.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PageId"
+      }
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "unavailable": {
+      "$ref": "#/$defs/UnavailableStyle"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "home"
+  ],
+  "$defs": {
+    "PageId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "ProfileId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "UnavailableStyle": {
+      "description": "How a button whose `available_when` fails is drawn.",
+      "type": "string",
+      "enum": [
+        "grey",
+        "hide"
+      ]
+    }
+  }
+}

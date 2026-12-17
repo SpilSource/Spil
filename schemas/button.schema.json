@@ -1,0 +1,494 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Button",
+  "type": "object",
+  "properties": {
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ActionStep"
+      }
+    },
+    "active_when": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Condition"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "available_when": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Condition"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "icon": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Icon"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "id": {
+      "$ref": "#/$defs/ButtonId"
+    },
+    "label": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Label"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "notes": {
+      "description": "Free-form note; takes the place of YAML comments, which the UI does not preserve.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "press_policy": {
+      "$ref": "#/$defs/PressPolicy"
+    },
+    "variants": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Variant"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id"
+  ],
+  "$defs": {
+    "ActionStep": {
+      "description": "One step of a button press.\n\nWritten as `{connector, action, params?}`, `{delay_ms}`, `{navigate: <page>}`, or the bare\nstrings `back` and `home`.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "back",
+            "home"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "connector": {
+              "$ref": "#/$defs/ConnectorId"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": true,
+              "default": {}
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "connector",
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "delay_ms": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "delay_ms"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "navigate": {
+              "$ref": "#/$defs/PageId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "navigate"
+          ]
+        }
+      ]
+    },
+    "AssetHash": {
+      "description": "Content hash: `sha256:` followed by 64 lowercase hex digits.",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "AssetPath": {
+      "description": "Repo-relative path under `assets/` with a lowercase media extension.",
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^assets/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.(png|jpe?g|webp|gif|svg|wav|ogg|mp3|flac)$"
+    },
+    "AssetRef": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/AssetHash"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "asset"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "$ref": "#/$defs/AssetHash"
+            },
+            "url": {
+              "$ref": "#/$defs/AssetUrl"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "url"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/AssetPath"
+            },
+            "sha256": {
+              "$ref": "#/$defs/AssetHash"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "description": "Shorthand for the map form: a hash, an http(s) URL or an `assets/` path.",
+          "type": "string",
+          "pattern": "^(sha256:[0-9a-f]{64}|https?://.+|assets/.+)$"
+        }
+      ]
+    },
+    "AssetUrl": {
+      "description": "Absolute https or http URL without userinfo or fragment.",
+      "type": "string",
+      "format": "uri",
+      "maxLength": 2048,
+      "pattern": "^https?://"
+    },
+    "ButtonId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "Condition": {
+      "description": "A boolean-ish expression over state, evaluated with three-valued logic.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "all"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Condition"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "any"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/Condition"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "not"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "eq": true,
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "eq"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ne": true,
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "ne"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "in": {
+              "type": "array",
+              "items": true
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "in"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "gt": {
+              "type": "number",
+              "format": "double"
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "gt"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "lt": {
+              "type": "number",
+              "format": "double"
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "lt"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "gte": {
+              "type": "number",
+              "format": "double"
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "gte"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "lte": {
+              "type": "number",
+              "format": "double"
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "lte"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "exists": {
+              "type": "boolean"
+            },
+            "state": {
+              "$ref": "#/$defs/StatePath"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "exists"
+          ]
+        }
+      ]
+    },
+    "ConnectorId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "GlyphName": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "Icon": {
+      "description": "A button icon: an asset in any [`AssetRef`] form, or `{ glyph: <name> }` for a built-in.\n\nA bare string is always an asset reference, so a glyph can never be mistaken for one:\nglyphs exist only in the map form.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AssetRef"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "glyph": {
+              "$ref": "#/$defs/GlyphName"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "glyph"
+          ]
+        }
+      ]
+    },
+    "Label": {
+      "description": "What a button shows: plain text, or text interleaved with live state values.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LabelPart"
+          }
+        }
+      ]
+    },
+    "LabelPart": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/StateRef"
+        }
+      ]
+    },
+    "PageId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "PressPolicy": {
+      "description": "What happens when a press arrives while an earlier press is still running.",
+      "type": "string",
+      "enum": [
+        "queue",
+        "ignore",
+        "restart",
+        "cancel"
+      ]
+    },
+    "StatePath": {
+      "description": "Fully qualified state key `<source>.<key>`, e.g. `desk-pc.os` or `ha.sensor.co2`.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*\\.[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
+    },
+    "StateRef": {
+      "description": "`{ state: ha.sensor.co2 }` inside a label.",
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/StatePath"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ]
+    },
+    "Variant": {
+      "description": "Replaces a button's actions while `when` holds, e.g. per-OS behaviour of one logical button.",
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ActionStep"
+          }
+        },
+        "when": {
+          "$ref": "#/$defs/Condition"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "when",
+        "actions"
+      ]
+    }
+  }
+}

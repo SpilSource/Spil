@@ -1,19 +1,19 @@
 //! In-memory file trees: what codegen produces and what is on disk, keyed by `/`-separated
 //! paths relative to the tree's root.
 
-use std::collections::BTreeMap;
-use std::fmt;
-use std::io;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, Write};
 use std::path::Path;
+use std::{fmt, fs};
 
-pub type Tree = BTreeMap<String, Vec<u8>>;
+pub(crate) type Tree = BTreeMap<String, Vec<u8>>;
 
 /// Two sources produced the same path with different content.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Collision {
-    pub path: String,
-    pub first: String,
-    pub second: String,
+pub(crate) struct Collision {
+    pub(crate) path: String,
+    pub(crate) first: String,
+    pub(crate) second: String,
 }
 
 impl fmt::Display for Collision {
@@ -30,60 +30,201 @@ impl std::error::Error for Collision {}
 
 /// Merges named source trees into one. A path produced by several sources is kept once if
 /// every copy is byte-identical.
-pub fn merge<'a>(sources: impl IntoIterator<Item = (&'a str, Tree)>) -> Result<Tree, Collision> {
-    let _ = sources;
-    Ok(Tree::new())
+pub(crate) fn merge<'a>(
+    sources: impl IntoIterator<Item = (&'a str, Tree)>,
+) -> Result<Tree, Collision> {
+    let mut files: BTreeMap<_, (&str, Vec<u8>)> = BTreeMap::new();
+    for (source, tree) in sources {
+        for (path, bytes) in tree {
+            let Some((first, original)) = files.get(&path) else {
+                files.insert(path, (source, bytes));
+                continue;
+            };
+            if original != &bytes {
+                return Err(Collision {
+                    path,
+                    first: (*first).to_owned(),
+                    second: source.to_owned(),
+                });
+            }
+        }
+    }
+    Ok(files
+        .into_iter()
+        .map(|(path, (_, bytes))| (path, bytes))
+        .collect())
 }
 
 /// How the tree on disk differs from the generated one.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Drift {
+pub(crate) struct Drift {
     /// Generated but absent on disk.
-    pub missing: Vec<String>,
+    pub(crate) missing: Vec<String>,
     /// On disk but no longer generated.
-    pub stale: Vec<String>,
+    pub(crate) stale: Vec<String>,
     /// Present in both with different content.
-    pub changed: Vec<String>,
+    pub(crate) changed: Vec<String>,
 }
 
 impl Drift {
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.missing.is_empty() && self.stale.is_empty() && self.changed.is_empty()
     }
 }
 
-pub fn diff(generated: &Tree, on_disk: &Tree) -> Drift {
-    let _ = (generated, on_disk);
-    Drift::default()
+pub(crate) fn diff(generated: &Tree, on_disk: &Tree) -> Drift {
+    let mut drift = Drift::default();
+    for (path, bytes) in generated {
+        match on_disk.get(path) {
+            None => drift.missing.push(path.clone()),
+            Some(old) if old != bytes => drift.changed.push(path.clone()),
+            Some(_) => {}
+        }
+    }
+    for path in on_disk.keys() {
+        if !generated.contains_key(path) {
+            drift.stale.push(path.clone());
+        }
+    }
+    drift
 }
 
 /// Reads every file under `root`. A missing root reads as an empty tree.
-pub fn read(root: &Path) -> io::Result<Tree> {
-    let _ = root;
-    Ok(Tree::new())
+pub(crate) fn read(root: &Path) -> io::Result<Tree> {
+    Ok(scan(root)?.files)
+}
+
+#[derive(Default)]
+struct Snapshot {
+    files: Tree,
+    dirs: BTreeSet<String>,
+}
+
+fn scan(root: &Path) -> io::Result<Snapshot> {
+    let mut snapshot = Snapshot::default();
+    match root.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(snapshot),
+        Err(e) => return Err(e),
+        Ok(meta) if !meta.is_dir() => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("expected a directory at {}", root.display()),
+            ));
+        }
+        Ok(_) => {}
+    }
+    visit(root, "", &mut snapshot)?;
+    Ok(snapshot)
+}
+
+fn visit(dir: &Path, prefix: &str, snapshot: &mut Snapshot) -> io::Result<()> {
+    let mut entries = fs::read_dir(dir)?.collect::<io::Result<Vec<_>>>()?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for entry in entries {
+        let path = entry.path();
+        let name = entry.file_name().into_string().map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("non-UTF-8 path: {}", path.display()),
+            )
+        })?;
+        let key = format!("{prefix}{name}");
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            visit(&path, &format!("{key}/"), snapshot)?;
+            snapshot.dirs.insert(key);
+        } else if kind.is_file() {
+            snapshot.files.insert(key, fs::read(path)?);
+        } else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("refusing symlink or special file: {}", path.display()),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn required_dirs(tree: &Tree) -> io::Result<BTreeSet<&str>> {
+    let mut dirs = BTreeSet::new();
+    for key in tree.keys() {
+        if key.contains(['\\', ':', '\0'])
+            || key.split('/').any(|part| matches!(part, "" | "." | ".."))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid generated path: {key:?}"),
+            ));
+        }
+        for (i, _) in key.match_indices('/') {
+            let dir = &key[..i];
+            if tree.contains_key(dir) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("generated path is both file and directory: {dir}"),
+                ));
+            }
+            dirs.insert(dir);
+        }
+    }
+    Ok(dirs)
 }
 
 /// Makes `root` contain exactly `tree`: other files under it are removed.
-pub fn write(root: &Path, tree: &Tree) -> io::Result<()> {
-    let _ = (root, tree);
+pub(crate) fn write(root: &Path, tree: &Tree) -> io::Result<()> {
+    let dirs = required_dirs(tree)?;
+    let old = scan(root)?;
+    fs::create_dir_all(root)?;
+    for key in old.files.keys() {
+        if !tree.contains_key(key) {
+            fs::remove_file(root.join(key))?;
+        }
+    }
+    // Reverse key order puts every child before its parent.
+    for dir in old.dirs.iter().rev() {
+        if !dirs.contains(dir.as_str()) {
+            fs::remove_dir(root.join(dir))?;
+        }
+    }
+    for dir in dirs {
+        if !old.dirs.contains(dir) {
+            fs::create_dir(root.join(dir))?;
+        }
+    }
+    let mut staging = tempfile::Builder::new();
+    staging.prefix(".spil-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        staging.permissions(fs::Permissions::from_mode(0o666));
+    }
+    for (key, bytes) in tree {
+        let previous = old.files.get(key);
+        if previous == Some(bytes) {
+            continue;
+        }
+        // Replace files atomically without truncating any other hard links.
+        let mut file = staging.tempfile_in(root)?;
+        file.write_all(bytes)?;
+        if previous.is_some() {
+            file.persist(root.join(key))?;
+        } else {
+            file.persist_noclobber(root.join(key))?;
+        }
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::tempdir;
 
     fn tree(entries: &[(&str, &str)]) -> Tree {
         entries
             .iter()
             .map(|(path, body)| ((*path).to_owned(), body.as_bytes().to_vec()))
             .collect()
-    }
-
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("spil-xtask-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
     }
 
     #[test]
@@ -110,7 +251,7 @@ mod tests {
     fn merge_rejects_differing_duplicates_naming_both_sources() {
         let err = merge([
             ("protocol", tree(&[("X.ts", "one")])),
-            ("hub", tree(&[("Y.ts", "y")])),
+            ("hub", tree(&[("X.ts", "one")])),
             ("model", tree(&[("X.ts", "two")])),
         ])
         .unwrap_err();
@@ -132,39 +273,139 @@ mod tests {
 
     #[test]
     fn diff_sorts_paths_into_missing_stale_and_changed() {
-        let generated = tree(&[("Keep.ts", "k"), ("New.ts", "n"), ("Edit.ts", "v2")]);
-        let on_disk = tree(&[("Keep.ts", "k"), ("Old.ts", "o"), ("Edit.ts", "v1")]);
+        let generated = tree(&[
+            ("nested/New.ts", "n"),
+            ("nested/Edit.ts", "new"),
+            ("Keep.ts", "k"),
+            ("New.ts", "n"),
+            ("Edit.ts", "v2"),
+        ]);
+        let on_disk = tree(&[
+            ("nested/Old.ts", "o"),
+            ("nested/Edit.ts", "old"),
+            ("Keep.ts", "k"),
+            ("Old.ts", "o"),
+            ("Edit.ts", "v1"),
+        ]);
         assert_eq!(
             diff(&generated, &on_disk),
             Drift {
-                missing: vec!["New.ts".into()],
-                stale: vec!["Old.ts".into()],
-                changed: vec!["Edit.ts".into()],
+                missing: vec!["New.ts".into(), "nested/New.ts".into()],
+                stale: vec!["Old.ts".into(), "nested/Old.ts".into()],
+                changed: vec!["Edit.ts".into(), "nested/Edit.ts".into()],
             }
         );
     }
 
     #[test]
     fn missing_root_reads_as_empty() {
-        assert_eq!(read(&scratch("absent")).unwrap(), Tree::new());
+        let tmp = tempdir().unwrap();
+        assert_eq!(read(&tmp.path().join("absent")).unwrap(), Tree::new());
     }
 
     #[test]
     fn write_then_read_round_trips_nested_paths() {
-        let dir = scratch("roundtrip");
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path().join("gen");
         let t = tree(&[("A.ts", "a"), ("serde_json/JsonValue.ts", "j")]);
         write(&dir, &t).unwrap();
         assert_eq!(read(&dir).unwrap(), t);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn write_removes_files_not_in_the_tree() {
-        let dir = scratch("prune");
-        write(&dir, &tree(&[("Old.ts", "o"), ("nested/Gone.ts", "g")])).unwrap();
-        write(&dir, &tree(&[("New.ts", "n")])).unwrap();
-        assert_eq!(read(&dir).unwrap(), tree(&[("New.ts", "n")]));
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        write(dir, &tree(&[("Old.ts", "o"), ("nested/Gone.ts", "g")])).unwrap();
+        write(dir, &tree(&[("New.ts", "n")])).unwrap();
+        assert_eq!(read(dir).unwrap(), tree(&[("New.ts", "n")]));
         assert!(!dir.join("nested").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_handles_file_directory_swaps_and_prunes_even_preexisting_empty_dirs() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        fs::create_dir_all(dir.join("empty/sub")).unwrap();
+        fs::create_dir_all(dir.join("a/b")).unwrap();
+        fs::write(dir.join("a/b/c"), "old").unwrap();
+        fs::write(dir.join("d"), "old").unwrap();
+        let wanted = tree(&[("a", "new"), ("d/e", "new")]);
+        write(dir, &wanted).unwrap();
+        assert_eq!(read(dir).unwrap(), wanted);
+        assert!(!dir.join("empty").exists());
+        write(dir, &Tree::new()).unwrap();
+        assert!(fs::read_dir(dir).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn write_replaces_changed_bytes_without_modifying_other_hard_links() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        let root = dir.join("gen");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(dir.join("original"), "old").unwrap();
+        fs::hard_link(dir.join("original"), root.join("copy")).unwrap();
+        let wanted = Tree::from([("copy".into(), vec![0xff, 0])]);
+        write(&root, &wanted).unwrap();
+        assert_eq!(read(&root).unwrap(), wanted);
+        assert_eq!(fs::read(dir.join("original")).unwrap(), b"old");
+    }
+
+    #[test]
+    fn write_rejects_invalid_keys_before_modifying_disk() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        let root = dir.join("gen");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("keep"), "old").unwrap();
+        let outside = dir.join("outside");
+        for path in [
+            "../outside",
+            outside.to_str().unwrap(),
+            "C:/file",
+            r"sub\file",
+            "",
+            "a//b",
+            "a/./b",
+            "a/../b",
+            "file/",
+            "file/child",
+        ] {
+            let invalid = tree(&[("file", "new"), (path, "bad")]);
+            assert!(write(&root, &invalid).is_err(), "{path:?}");
+            assert!(!outside.exists());
+            assert_eq!(fs::read(root.join("keep")).unwrap(), b"old");
+            assert!(!root.join("file").exists());
+        }
+    }
+
+    #[test]
+    fn a_file_in_place_of_the_root_is_an_error() {
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("file-root");
+        fs::write(&path, "keep").unwrap();
+        assert!(read(&path).is_err());
+        assert!(write(&path, &Tree::new()).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"keep");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_and_write_refuse_symlinks_at_or_below_the_root() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        let root = dir.join("gen");
+        let outside = dir.join("outside");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), "old").unwrap();
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        assert!(read(&link).is_err());
+        assert!(read(&root).is_err());
+        assert!(write(&link, &Tree::new()).is_err());
+        assert!(write(&root, &tree(&[("link/keep", "new")])).is_err());
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"old");
     }
 }
