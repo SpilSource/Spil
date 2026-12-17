@@ -13,3 +13,15 @@
 - **Final verification:** 341 Rust tests passed (0 failed, 0 ignored); workspace formatting, Clippy with warnings denied, and generated-file checks passed. M0 is ready for review. The hosted matrix still needs to run on these changes.
 
 Implementation commits: `e5b92b8` (generator and outputs), `6063ac0` (platform/CI and CLI tests), `d59f844` (web), `d4bbab2` (asset model).
+
+## 2026-12-17 · Milestone 1
+
+- **Baseline:** all eight [M0 CI jobs](https://github.com/SpilSource/Spil/actions/runs/49958910204) passed, including both native Windows test jobs. The original build prompt was supplied at M1 kickoff.
+- **Scope:** handshake, SQLite-backed mock state and action history, multi-surface WebSocket broadcasts, a static 12-key Studio deck, and Rust and browser end-to-end coverage. Review after M1.
+- **Work split:** five parallel agents worked on SQLite, the static deck and mock, browser transport, Svelte controls and Playwright. Integration covered the hub runtime, sessions, live Rust tests, embedded delivery, CI and documentation.
+- **RED:** live surfaces failed on the missing WebSocket upgrade and Origin rejection; CLI rejected `--database`; the embedding check got 404. Seven static deck tests failed before implementation. Playwright could not find the Microphone key in M0.
+- **Hub (`cb35afb`):** 362 workspace tests passed with no failures or ignores on macOS. All 31 hub tests passed with `embed-web`, including the extra embedded assets test. Workspace formatting, Clippy with warnings denied, embedded hub Clippy and codegen drift checks passed. Exercised two concurrent presses, restart recovery, forced SQLite commit failure, version negotiation, malformed traffic and multiple live clients.
+- **Browser:** Playwright passed with two isolated desktop and tablet contexts, touch input, reload, forced disconnect, a missed change and automatic recovery. The embedded hub rendered all 12 keys in Chromium at 1194×834, 834×1194 and 390×844, in light and dark themes.
+- **Web (`43b3732`):** reproduced acceptance of a welcome without `surface:press` and of a bundle exactly at the 250 KB limit. Both now fail validation. Frozen install, Prettier, ESLint, Svelte diagnostics, strict TypeScript, 62 tests and the production build passed. Combined gzipped JS and CSS: **22.67 KB**.
+- **Release (`1253bd2` CI):** built the hub, agent and CLI in release mode locally. Verified the embedded HTML matched the final Vite build. Tapped Microphone in Chromium, stopped the hub, restarted against the same SQLite file and confirmed the same hub ID, restored toggle, sequence 1 and exactly one action history row.
+- **Review:** M1 is ready for review. Hosted CI for this milestone is pending publication. M2 awaits approval.

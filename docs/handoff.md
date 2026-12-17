@@ -1,10 +1,10 @@
-# Handoff: Milestone 0 (ready for review)
+# Handoff: Milestone 1 (ready for review)
 
 State as of 2026-12-17. Read this first, then `docs/decisions.md` (why things are the way they are), `docs/followups.md` (known gaps) and `docs/design/asset-sources.md` (approved asset design).
 
 ## Working rules
 
-- Build milestone by milestone (0–12) from the original build spec. Stop for review after each milestone.
+- Build milestone by milestone (0–12) from the [build spec](build-spec.md). Stop for review after each milestone.
 - Strict TDD: watch a test fail on an assertion (not only on a compile error) before writing the code.
 - Use the latest dependency versions, pinned in the root `Cargo.toml` `[workspace.dependencies]`. Crates use `x.workspace = true`.
 - Rust: `cargo +stable ...` with `-j 4`. Do not set `CARGO_TARGET_DIR`.
@@ -20,28 +20,32 @@ State as of 2026-12-17. Read this first, then `docs/decisions.md` (why things ar
 | `crates/spil-protocol` | Done: JSON-RPC envelope, version negotiation, handshake, capabilities, surfaces, state stream (`SequenceTracker`), actions, input, render, `AssetHash`, method table (`methods::method_ts_signatures`), `export_typescript`. |
 | `crates/spil-model` | Done: config model (ids, assets, secrets, conditions with Kleene logic, buttons, pages, profiles, contexts, machines, validation), `schema::json_schemas()`, `schema::export_typescript`. |
 | `crates/spil-platform` | Done: platform traits, `Unsupported`, `Platform` bundle with `capabilities()`, `fakes` feature. |
-| `crates/spil-platform-{linux,windows,macos}` | Linux and Windows: `Paths` and `Shell`. macOS: everything Unsupported. Native Windows verification is pending CI. |
-| `crates/spil-hub` | `GET /api/health` → `{status, version, protocol_version}`, OpenAPI at `/api/openapi.json`. Binary `--bind` / `SPIL_BIND`, default `127.0.0.1:7420`. |
+| `crates/spil-platform-{linux,windows,macos}` | Linux and Windows: `Paths` and `Shell`. macOS: everything Unsupported by design. |
+| `crates/spil-hub` | `/api/health`, `/api/openapi.json`, `/ws`, demo connector, authoritative state and SQLite journal. `--bind` / `SPIL_BIND` default `127.0.0.1:7420`, `--database` default `spil.db`. `embed-web` serves the built deck. |
 | `crates/spil-agent` | `spil-agent capabilities [--json]`. |
 | `crates/spil-cli` | `spil [--hub URL] health\|version`. |
 | `crates/spil-agent-core`, `spil-connector-sdk`, `spil-connectors`, `spil-surface-sdk` | Empty skeletons (doc line only), filled in by later milestones. |
 | `xtask` | `cargo +stable xtask codegen [--check]` generates and verifies the TS contracts and six JSON Schemas. |
-| `web/` | Svelte 5 + Vite + strict TS. Hub status component, typed fetch client, Vitest tests, gzipped bundle budget script (`pnpm size`, 250 KiB). |
-| `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, `cargo xtask codegen --check`, tests, a 6-target build matrix, and web lint/typecheck/test/build/size. |
+| `web/` | Svelte 5 + Vite + strict TS. Responsive Studio deck, WebSocket client, Vitest, Playwright and a strict gzipped JS+CSS budget below 250 KB. |
+| `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, codegen drift, Rust tests, six-target builds embedding one Vite artifact, frontend checks and Playwright. |
 
-## M0 review
+## M1 review
 
 The [quickstart](../README.md) covers all three binaries, the web UI, generation and checks.
-The [progress log](progress.md) records the baseline failures and verification. The asset model
-now includes lockfile v1 and typed asset parameter declarations. Storage, fetching and resolution
-belong to later milestones.
+The [progress log](progress.md) records verification and implementation commits.
+Try pressing a key with two browser tabs open, closing and reopening a tab, then
+restarting the hub against the same SQLite file. State and hub identity persist.
 
-- **Rust:** 341 tests passed on macOS, with formatting, Clippy (`-D warnings`) and generated-file checks clean. Agent and platform cross-checks passed for Windows x64 and macOS ARM64.
-- **Web:** frozen install, formatting, lint, Svelte diagnostics, strict TypeScript, 18 tests, production build and gzip budget passed.
-- **Review:** check the six-target CI matrix after publishing the commits. A project license is still undecided. The original build spec is missing from this checkout; obtain it before starting M1.
+The browser sends `session.hello` then requests `state.snapshot` on stream `mock`.
+Only validated rich button surfaces can control the demo. This milestone uses
+simulated equipment and an unauthenticated local server. The next milestone is
+the Linux/Windows agent. Its local shell/input approval gate must be in place
+before enabling any real commands. Pairing and mTLS belong to M3.
+
+Review the six-target CI matrix after publishing. The project license is still undecided.
 
 ## Notes for the next agent
 
-- Mutation checks found 4 weak tests in this session; each now has a killing test. It is worth repeating a few hand mutations after each milestone, because the subagents' RED steps were mostly compile failures.
+- M0 mutation checks found four weak tests, now covered. Use assertion failures, including negative paths, when changing behavior.
 - rovo: a handler with no `State` extractor needs `#[rovo(state = AppState)]`, and the router is built with `Router::<AppState>::new()`.
 - ts-rs: no `#[ts(export)]` attributes. Export only through each crate's `export_typescript(cfg)`.

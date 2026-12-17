@@ -84,3 +84,23 @@ All dependencies are pinned to the latest release as of 2026-12-17.
 
 - **Stage Rust exports independently** with `tempfile`. This lets `xtask` name both sources of a collision before writing anything. Identical exports are shared. TypeScript output uses LF and strips trailing spaces from ts-rs field documentation.
 - **The generator owns both output directories.** Normal generation removes obsolete files, while `--check` reports drift in both trees without changing them.
+
+## Milestone 1
+
+### Connection and runtime
+
+- **Static Studio demo.** Twelve `spil-model` buttons use the same conditions, action steps and glyph names as authored config. The hub maps them in row-major order to one validated rich button surface per connection. Only a matched down/up pair fires. The mock connector only toggles its declared booleans. Hardware actions and gestures beyond taps arrive with later milestones.
+- **Subscription protocol.** `/ws` accepts `session.hello` then `state.snapshot` for `mock`. The snapshot request establishes the subscription and returns both the snapshot and a full `render.diff`; subsequent renders only include changed controls. Repeat the request to resync. A changed `surface.update` must keep its ID and pass the same validation. IDs, button count, message size and handshake time are bounded.
+- **Ordering and recovery.** One bounded command queue serializes snapshot/subscription creation with presses. A press gets a unique per-boot prefix and counter. Observers receive `accepted`, `running`, then `done` or `failed`. A committed success publishes the delta; a failed write preserves previous state. No retries. Slow subscribers reconnect and resnapshot. Sequence counters stop at `Number.MAX_SAFE_INTEGER` rather than wrap or lose precision.
+- **SQLite.** One database per hub, holding a stable random ID, a snapshot of the mock stream and one terminal row per invocation. Both writes use one transaction. Raw parameters and free-text errors are excluded from history because they can contain sensitive data. Later real connectors must supply fresh state on connection.
+- **Pre-pairing scope.** Loopback HTTP by default. Check browser Origin against Host and grant only `surface:press` on the demo. Direct `action.invoke`, credentials and non-surface roles are refused. This is not device authentication. Pairing, TLS and credentials remain M3.
+- **Browser recovery.** Require `surface:press`, a snapshot and all twelve controls before enabling input. Keep the last render visible but disabled while offline. Retry with backoff from 500 ms to 10 s. Returning from the background or detecting a sequence gap requests fresh state without replaying presses.
+
+### Dependencies and delivery
+
+Versions checked on 2026-12-17 using the Rust and npm registries and upstream release information:
+
+- **SQLx 0.9.1** with Tokio and bundled SQLite; no compile-time DB or external SQLite installation. Its minimum Rust version raises the workspace floor to 1.94.
+- **Axum WebSockets** on the existing HTTP server. The live client test uses `tokio-tungstenite` 0.30.0 and `futures-util` 0.3.34; only Axum's own transport ships. `getrandom` 0.4.4 supplies node IDs and per-boot invocation prefixes.
+- **rust-embed 8.14.0** behind `embed-web` keeps the default Rust build independent of Node. Release CI embeds the same checked Vite artifact on every target. The optional feature requires `web/dist` at compile time. `debug-embed` tests the real embedded files locally.
+- **Playwright 1.66.0** in dev dependencies tests two independent browser contexts, including touch input, forced disconnect and recovery. The web deck uses the generated Rust types and native browser WebSockets.
