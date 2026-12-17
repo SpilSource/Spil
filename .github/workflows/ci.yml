@@ -11,6 +11,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: 4
   RUSTFLAGS: -D warnings
 
 jobs:
@@ -73,5 +74,5 @@ jobs:
       - run: pnpm check
       - run: pnpm test
       - run: pnpm build
-      - name: Bundle size budget (gzipped JS+CSS < 250 KB)
+      - name: Bundle size budget (gzipped JS+CSS ≤ 250 KiB)
         run: pnpm size

@@ -27,27 +27,68 @@ pub(crate) enum Command {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, ffi::OsStr, process, thread};
+
     use clap::Parser;
 
     use super::*;
 
-    #[test]
-    fn hub_defaults_to_the_local_hub_bind() {
-        let cli = Cli::try_parse_from(["spil", "health"]).unwrap();
-        assert_eq!(cli.hub.as_str(), "http://127.0.0.1:7420/");
-        assert!(matches!(cli.command, Command::Health));
+    fn with_hub(value: Option<&str>, check: impl FnOnce()) {
+        if env::var_os("SPIL_HUB").as_deref() == value.map(OsStr::new) {
+            return check();
+        }
+
+        // Rerun just this test without changing the environment of parallel tests.
+        let mut child = process::Command::new(env::current_exe().unwrap());
+        child.args(["--exact", thread::current().name().unwrap()]);
+        child.env_remove("SPIL_HUB");
+        if let Some(value) = value {
+            child.env("SPIL_HUB", value);
+        }
+        let output = child.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
     }
 
     #[test]
-    fn hub_flag_works_after_the_subcommand() {
-        let cli = Cli::try_parse_from(["spil", "health", "--hub", "http://hub.lan:8000"]).unwrap();
-        assert_eq!(cli.hub.as_str(), "http://hub.lan:8000/");
+    fn hub_defaults_to_the_local_hub_bind() {
+        with_hub(None, || {
+            let cli = Cli::try_parse_from(["spil", "health"]).unwrap();
+            assert_eq!(cli.hub.as_str(), "http://127.0.0.1:7420/");
+            assert!(matches!(cli.command, Command::Health));
+        });
+    }
+
+    #[test]
+    fn spil_hub_overrides_default() {
+        with_hub(Some("https://env.example:9000"), || {
+            let cli = Cli::try_parse_from(["spil", "health"]).unwrap();
+            assert_eq!(cli.hub.as_str(), "https://env.example:9000/");
+        });
+    }
+
+    #[test]
+    fn hub_flag_overrides_spil_hub_before_and_after_the_subcommand() {
+        with_hub(Some("https://env.example:9000"), || {
+            for args in [
+                ["spil", "--hub", "http://hub.lan:8000", "health"],
+                ["spil", "health", "--hub", "http://hub.lan:8000"],
+            ] {
+                let cli = Cli::try_parse_from(args).unwrap();
+                assert_eq!(cli.hub.as_str(), "http://hub.lan:8000/");
+            }
+        });
     }
 
     #[test]
     fn version_subcommand_parses() {
-        let cli = Cli::try_parse_from(["spil", "version"]).unwrap();
-        assert!(matches!(cli.command, Command::Version));
+        with_hub(None, || {
+            let cli = Cli::try_parse_from(["spil", "version"]).unwrap();
+            assert!(matches!(cli.command, Command::Version));
+        });
     }
 
     #[test]

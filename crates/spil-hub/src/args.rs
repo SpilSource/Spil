@@ -12,20 +12,54 @@ pub(crate) struct Args {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, ffi::OsStr, process, thread};
+
     use clap::Parser;
 
     use super::*;
 
-    #[test]
-    fn binds_to_loopback_by_default() {
-        let args = Args::try_parse_from(["spil-hub"]).unwrap();
-        assert_eq!(args.bind, "127.0.0.1:7420".parse::<SocketAddr>().unwrap());
+    fn with_bind(value: Option<&str>, check: impl FnOnce()) {
+        if env::var_os("SPIL_BIND").as_deref() == value.map(OsStr::new) {
+            return check();
+        }
+
+        // Rerun just this test without changing the environment of parallel tests.
+        let mut child = process::Command::new(env::current_exe().unwrap());
+        child.args(["--exact", thread::current().name().unwrap()]);
+        child.env_remove("SPIL_BIND");
+        if let Some(value) = value {
+            child.env("SPIL_BIND", value);
+        }
+        let output = child.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
     }
 
     #[test]
-    fn bind_flag_overrides_default() {
-        let args = Args::try_parse_from(["spil-hub", "--bind", "0.0.0.0:9000"]).unwrap();
-        assert_eq!(args.bind.port(), 9000);
+    fn binds_to_loopback_by_default() {
+        with_bind(None, || {
+            let args = Args::try_parse_from(["spil-hub"]).unwrap();
+            assert_eq!(args.bind, "127.0.0.1:7420".parse::<SocketAddr>().unwrap());
+        });
+    }
+
+    #[test]
+    fn spil_bind_overrides_default() {
+        with_bind(Some("127.0.0.2:8000"), || {
+            let args = Args::try_parse_from(["spil-hub"]).unwrap();
+            assert_eq!(args.bind, "127.0.0.2:8000".parse::<SocketAddr>().unwrap());
+        });
+    }
+
+    #[test]
+    fn bind_flag_overrides_spil_bind() {
+        with_bind(Some("127.0.0.2:8000"), || {
+            let args = Args::try_parse_from(["spil-hub", "--bind", "0.0.0.0:9000"]).unwrap();
+            assert_eq!(args.bind, "0.0.0.0:9000".parse::<SocketAddr>().unwrap());
+        });
     }
 
     #[test]

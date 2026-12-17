@@ -31,13 +31,13 @@ pub(crate) fn platform() -> Platform {
 
 #[cfg(test)]
 mod tests {
-    use spil_platform::Capability;
-
     use super::*;
 
     #[test]
     #[cfg(any(target_os = "linux", windows))]
     fn desktop_hosts_provide_paths_and_shell() {
+        use spil_platform::Capability;
+
         let capabilities = platform().capabilities();
         assert!(capabilities.contains(Capability::Paths));
         assert!(capabilities.contains(Capability::Shell));
