@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use clap::Parser;
 
@@ -8,6 +9,9 @@ pub(crate) struct Args {
     /// Address to listen on
     #[arg(long, env = "SPIL_BIND", default_value = "127.0.0.1:7420")]
     pub(crate) bind: SocketAddr,
+    /// Path to the hub SQLite database, or :memory: for a disposable session
+    #[arg(long, default_value = "spil.db")]
+    pub(crate) database: PathBuf,
 }
 
 #[cfg(test)]
@@ -60,6 +64,12 @@ mod tests {
             let args = Args::try_parse_from(["spil-hub", "--bind", "0.0.0.0:9000"]).unwrap();
             assert_eq!(args.bind, "0.0.0.0:9000".parse::<SocketAddr>().unwrap());
         });
+    }
+
+    #[test]
+    fn database_accepts_an_explicit_path() {
+        let args = Args::try_parse_from(["spil-hub", "--database", ":memory:"]);
+        assert_eq!(args.unwrap().database, PathBuf::from(":memory:"));
     }
 
     #[test]

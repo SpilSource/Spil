@@ -17,12 +17,15 @@ async fn main() -> Result<()> {
         .init();
 
     let args = Args::parse();
+    let state = AppState::open(&args.database)
+        .await
+        .with_context(|| format!("opening hub database {}", args.database.display()))?;
     let listener = TcpListener::bind(args.bind)
         .await
         .with_context(|| format!("failed to bind {}", args.bind))?;
     tracing::info!(addr = %listener.local_addr()?, "spil-hub listening");
 
-    axum::serve(listener, spil_hub::app(AppState::default()))
+    axum::serve(listener, spil_hub::app(state))
         .with_graceful_shutdown(shutdown_signal())
         .await
         .context("server error")?;

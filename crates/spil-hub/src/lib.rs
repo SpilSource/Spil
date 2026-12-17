@@ -1,18 +1,32 @@
-//! The Spil hub: HTTP API, state and (later) config, routing and the MCP server.
+//! The Spil hub: HTTP API, surface sessions and authoritative deck state.
 
 pub mod api;
+mod deck;
+mod session;
 mod state;
+mod store;
+#[cfg(feature = "embed-web")]
+mod web;
 
 use ts_rs::TS;
 
-pub use state::AppState;
+pub use deck::DeckError;
+pub use state::{AppState, HubError};
+pub use store::StoreError;
 
 /// Builds the hub's HTTP application: the JSON API plus its OpenAPI document.
 pub fn app(state: AppState) -> axum::Router {
-    api::router()
+    let api = api::router()
         .with_oas_route(api::openapi(), api::OPENAPI_ROUTE)
+        .with_state(state.clone())
+        .finish();
+    let router = axum::Router::new()
+        .route("/ws", axum::routing::get(session::upgrade))
         .with_state(state)
-        .finish()
+        .merge(api);
+    #[cfg(feature = "embed-web")]
+    let router = router.fallback(web::serve);
+    router
 }
 
 /// Writes TypeScript definitions of every hub DTO into the configured output directory.
@@ -30,7 +44,7 @@ mod tests {
     use super::*;
 
     async fn get(path: &str) -> (StatusCode, Vec<u8>) {
-        let response = app(AppState::default())
+        let response = app(AppState::open(":memory:").await.unwrap())
             .oneshot(Request::get(path).body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -43,6 +57,22 @@ mod tests {
             .to_bytes()
             .to_vec();
         (status, body)
+    }
+
+    #[tokio::test]
+    #[cfg(feature = "embed-web")]
+    async fn serves_the_built_deck_and_its_javascript() {
+        let (status, html) = get("/").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(html).unwrap();
+        let script = html
+            .split('"')
+            .find(|s| s.starts_with("/assets/") && s.ends_with(".js"))
+            .unwrap();
+        let (status, bytes) = get(script).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!bytes.is_empty());
+        assert_eq!(get("/assets/nonexistent.js").await.0, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
