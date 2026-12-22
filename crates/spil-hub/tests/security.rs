@@ -56,6 +56,10 @@ async fn private_credentials_cannot_be_vendored_inside_the_asset_repository() {
 
 impl Server {
     async fn start(tls: bool) -> Self {
+        // The child's origin needs the port before it can bind. Keep another
+        // fixture from choosing that same free port until this one is ready.
+        static START: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _starting = START.lock().await;
         let dir = tempfile::tempdir().unwrap();
         let addr = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()

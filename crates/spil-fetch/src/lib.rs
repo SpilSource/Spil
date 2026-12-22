@@ -296,10 +296,15 @@ async fn acquire(
 mod tests {
     use super::*;
 
+    // Paused time can expire a waiter immediately while a real-time test
+    // running on another thread still holds one of the process-wide slots.
+    static SLOTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test(start_paused = true)]
     async fn concurrent_requests_share_global_and_host_slots() {
         use std::time::Duration;
         use tokio::time::timeout;
+        let _slots = SLOTS.lock().await;
         let short = Duration::from_millis(100);
         let first = acquire("one.invalid").await.unwrap();
         let client = Fetcher::new(Policy {
@@ -375,6 +380,7 @@ mod tests {
 
     #[tokio::test]
     async fn malicious_literals_queries_and_validators_never_dial() {
+        let _slots = SLOTS.lock().await;
         for raw in [
             "https://2130706433/",
             "https://[::1]/",
