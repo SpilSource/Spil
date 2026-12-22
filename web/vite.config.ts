@@ -13,6 +13,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': { target: hub, changeOrigin: true },
+      '/assets/sha256/': { target: hub, changeOrigin: true },
       '/ws': { target: hub, ws: true },
     },
   },

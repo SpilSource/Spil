@@ -3,6 +3,7 @@
   import { devices, errorMessage, passkey, supportsPasskeys } from '$lib/api/security';
   import type { DeviceInfo, SessionInfo } from '$lib/gen';
   import Brand from './Brand.svelte';
+  import AssetSources from './AssetSources.svelte';
   import DeviceDialog from './DeviceDialog.svelte';
 
   let { session, exit }: { session: SessionInfo; exit: Snippet } = $props();
@@ -63,6 +64,7 @@
     <Brand />
     <nav class="row">
       <a class="action quiet" href="/">Deck</a>
+      <a class="action" href="/?admin&audio">Audio setup</a>
       {#if session.passkeys && supportsPasskeys()}
         <button class="action" disabled={registering} onclick={register}>Add passkey</button>
       {/if}
@@ -130,6 +132,7 @@
       {/if}
     </details>
   {/if}
+  <AssetSources />
   <div class="devices" aria-busy={loading}>
     {#each list as device (device.id)}
       {@const agent = device.scopes.includes('agent')}

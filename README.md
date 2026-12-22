@@ -1,7 +1,7 @@
 # Spil
 
-Spil is a self-hosted control deck for browsers and PCs. **Milestone 3** adds
-[secure device pairing and administration](docs/pairing.md). The default is
+Spil is a self-hosted control deck for browsers and PCs. **Milestone 4** adds
+a [routed soundboard and asset library](docs/soundboard.md). The default is
 a working Studio demo: 12 touch controls backed by a mock connector. Open two
 tabs and press **Microphone** in one to see both change. The demo simulates
 equipment; it doesn't access your real microphone, camera, or apps.
@@ -10,6 +10,10 @@ equipment; it doesn't access your real microphone, camera, or apps.
 
 Use Rust stable (1.94+) via rustup with `rustfmt` and `clippy`.
 The web UI requires Node.js 26 or newer and pnpm 12.29.0.
+Building the audio agent or testing the full workspace on Linux needs the
+ALSA, PipeWire and SPA development files, libclang and `pkg-config`. On
+Debian/Ubuntu install `libasound2-dev libpipewire-0.3-dev libspa-0.2-dev
+libclang-dev pkg-config`. See [PC audio setup](docs/audio-platforms.md).
 Start each command block at the repository root.
 
 **Build and start the single-binary hub:**
@@ -28,6 +32,10 @@ hub process per database.
 The default listener is loopback. For an iPad or PC on the LAN, follow
 [the pairing guide](docs/pairing.md) to set an admin password, choose an
 HTTPS origin and enroll devices. A LAN bind requires an explicit origin.
+On the secured hub, open `/?admin` to test the monitor and virtual microphone
+separately. Open `/?deck=audio` to use the [soundboard](docs/soundboard.md).
+Review paths and approve HTTPS hosts in [Asset sources](docs/asset-admin.md)
+or use the [asset CLI](docs/assets-cli.md) on the hub.
 
 Open [the health endpoint](http://127.0.0.1:7420/api/health) to see
 `"status": "ok"` and the hub and protocol versions. The hub also serves its

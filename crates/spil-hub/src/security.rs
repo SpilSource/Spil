@@ -30,7 +30,7 @@ use devices::Devices;
 pub(crate) use devices::Lease;
 pub(crate) use transport::TlsPeer;
 
-type HttpResult<T> = Result<T, StatusCode>;
+pub(crate) type HttpResult<T> = Result<T, StatusCode>;
 
 fn internal<T>(_: T) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
@@ -59,6 +59,7 @@ pub enum SecurityError {
 }
 
 pub struct HubSecurity {
+    directory: std::path::PathBuf,
     origin: String,
     authority: String,
     pub(crate) insecure: bool,
@@ -135,6 +136,7 @@ impl HubSecurity {
             None
         };
         Ok(Self {
+            directory: dir.to_owned(),
             origin,
             authority,
             insecure,
@@ -153,15 +155,23 @@ impl HubSecurity {
         &self.fingerprint
     }
 
+    pub(crate) fn dir(&self) -> &Path {
+        &self.directory
+    }
+
     pub fn vault(&self) -> &Vault {
         &self.vault
+    }
+
+    pub(crate) async fn audit(&self, event: &str, device: &str) -> HttpResult<()> {
+        self.devices.record(event, device).await
     }
 
     fn keys(&self) -> HttpResult<&Passkeys> {
         self.passkeys.as_ref().ok_or(StatusCode::FORBIDDEN)
     }
 
-    async fn limit(&self, name: &'static str, max: usize) -> HttpResult<()> {
+    pub(crate) async fn limit(&self, name: &'static str, max: usize) -> HttpResult<()> {
         let mut limits = self.limits.lock().await;
         let attempts = limits.entry(name).or_default();
         let now = Instant::now();
@@ -200,6 +210,18 @@ impl HubSecurity {
             return false;
         }
         let path = request.uri().path();
+        // Pinned agent traffic may use the discovered IP rather than the
+        // browser origin. Only enable the exception for actual mTLS clients.
+        if (path == "/api/agent/assets" || path.starts_with("/assets/sha256/"))
+            && request
+                .extensions()
+                .get::<TlsPeer>()
+                .is_some_and(|p| p.fingerprint.is_some())
+            && !headers.contains_key(header::COOKIE)
+        {
+            return matches!(*request.method(), Method::GET | Method::HEAD)
+                && !headers.contains_key(header::ORIGIN);
+        }
         if matches!(path, "/agent" | "/pair") {
             return !self.insecure && !headers.contains_key(header::ORIGIN);
         }
@@ -288,6 +310,7 @@ async fn ca(State(hub): State<AppState>) -> HttpResult<Response> {
 
 pub(crate) async fn guard(State(hub): State<AppState>, request: Request, next: Next) -> Response {
     let api = request.uri().path().starts_with("/api/");
+    let media = request.uri().path().starts_with("/assets/sha256/");
     let allowed = match &hub.security {
         Some(s) => s.allowed(&request),
         None => matches!(*request.method(), Method::GET | Method::HEAD),
@@ -309,6 +332,14 @@ pub(crate) async fn guard(State(hub): State<AppState>, request: Request, next: N
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    h.insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"));
+    let csp = if media {
+        "default-src 'none'; sandbox"
+    } else {
+        "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'"
+    };
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(csp),
+    );
     response
 }

@@ -70,17 +70,23 @@ impl HubSecurity {
         self.devices.lease(&id).await
     }
 
-    pub(super) async fn admin(&self, headers: &HeaderMap) -> HttpResult<String> {
+    pub(crate) async fn admin(&self, headers: &HeaderMap) -> HttpResult<String> {
         let device = self.browser(headers).await?.device;
         if !device.scopes.contains(&Scope::Admin) {
             return Err(StatusCode::FORBIDDEN);
         }
         Ok(device.id)
     }
+}
 
+impl AppState {
     async fn revoke(&self, id: &str) -> HttpResult<StatusCode> {
-        self.devices.change(id, None).await?;
-        self.auth.revoke(id).await.map_err(internal)?;
+        let security = self.security()?;
+        security.devices.change(id, None).await?;
+        if let Some(audio) = &self.audio {
+            audio.stop_publisher(id).await;
+        }
+        security.auth.revoke(id).await.map_err(internal)?;
         Ok(StatusCode::NO_CONTENT)
     }
 }
@@ -142,12 +148,12 @@ pub(super) async fn logout(
 ) -> HttpResult<Response> {
     let s = hub.security()?;
     if let Ok(lease) = s.browser(&headers).await {
-        s.revoke(&lease.device.id).await?;
+        hub.revoke(&lease.device.id).await?;
     } else if let Ok(token) = cookie(&headers, s.names()[1])
         && let Ok(tokens) = s.auth.refresh(token).await
         && let Ok(id) = s.auth.access(&tokens.access).await
     {
-        s.revoke(&id).await?;
+        hub.revoke(&id).await?;
     }
     s.cookies(None)
 }
@@ -158,7 +164,15 @@ pub(super) async fn list(
 ) -> HttpResult<Json<Vec<DeviceInfo>>> {
     let s = hub.security()?;
     s.admin(&headers).await?;
-    Ok(Json(s.devices.list().await?))
+    let mut devices = s.devices.list().await?;
+    if let Some(pc) = &hub.pc {
+        for device in &mut devices {
+            if !device.revoked && device.scopes == [Scope::Agent] {
+                device.cache_bytes = pc.cache_bytes(&device.name).await;
+            }
+        }
+    }
+    Ok(Json(devices))
 }
 
 pub(super) async fn revoke(
@@ -168,7 +182,7 @@ pub(super) async fn revoke(
 ) -> HttpResult<StatusCode> {
     let s = hub.security()?;
     s.admin(&headers).await?;
-    s.revoke(&input.id).await
+    hub.revoke(&input.id).await
 }
 
 pub(super) async fn update(

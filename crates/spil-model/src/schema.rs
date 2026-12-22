@@ -1,6 +1,7 @@
 use schemars::{Schema, schema_for};
 use ts_rs::TS;
 
+use crate::asset::AssetLockFile;
 use crate::button::Button;
 use crate::config::Config;
 use crate::context::Context;
@@ -22,6 +23,10 @@ pub fn json_schemas() -> Vec<(&'static str, Schema)> {
             titled(schema_for!(Vec<MachineGroup>), "Machines"),
         ),
         ("app-aliases", titled(schema_for!(AppAliases), "AppAliases")),
+        (
+            "assets.lock",
+            titled(schema_for!(AssetLockFile), "AssetLockFile"),
+        ),
     ]
 }
 
@@ -66,7 +71,8 @@ mod tests {
                 "profile",
                 "contexts",
                 "machines",
-                "app-aliases"
+                "app-aliases",
+                "assets.lock"
             ]
         );
         for kind in kinds {

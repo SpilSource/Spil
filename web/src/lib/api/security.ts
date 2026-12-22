@@ -12,7 +12,7 @@ import type {
 } from '$lib/gen';
 import { getJson } from './client';
 
-class HubError extends Error {
+export class HubError extends Error {
   constructor(readonly status: number) {
     super(`Hub request failed (${String(status)})`);
   }
@@ -26,21 +26,36 @@ export function errorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
-async function get<T>(path: string): Promise<T> {
-  const result = await getJson<T>(path, { signal: AbortSignal.timeout(15000) });
+export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const timeout = AbortSignal.timeout(15_000);
+  const result = await getJson<T>(path, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
   if (result.ok) return result.data;
   throw new HubError(result.error.kind === 'http' ? result.error.status : 0);
 }
 
-async function post(path: string, body: object = {}) {
+export async function post(path: string, body: object = {}) {
+  const upload = body instanceof Blob;
+  const timeout =
+    path === 'audio/play'
+      ? 105_000
+      : path === 'sources/plan' || path === 'sources/apply'
+        ? 40_000
+        : upload
+          ? 60_000
+          : 15_000;
   const response = await fetch(`/api/${path}`, {
     method: 'POST',
     mode: 'same-origin',
     credentials: 'same-origin',
     redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-    headers: { 'Content-Type': 'application/json', 'X-Spil-CSRF': '1' },
-    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+    headers: {
+      'Content-Type': upload ? 'application/octet-stream' : 'application/json',
+      'X-Spil-CSRF': '1',
+    },
+    body: upload ? body : JSON.stringify(body),
   });
   if (!response.ok) throw new HubError(response.status);
   return response;

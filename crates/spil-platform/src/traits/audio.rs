@@ -18,6 +18,20 @@ pub trait Playback: Send + Sync {
 }
 
 pub trait AudioOut: Send + Sync {
+    /// Play verified sound bytes and wait for every enabled output to drain.
+    /// Gains are linear, in 0..=1; zero disables that route. `duck` requests
+    /// temporary attenuation of the voice mixed into the virtual microphone.
+    fn play_sound(
+        &self,
+        bytes: &[u8],
+        monitor: f32,
+        mic: f32,
+        duck: bool,
+    ) -> Result<(), PlatformError>;
+
+    /// Current availability of (monitor, virtual microphone).
+    fn routes(&self) -> Result<(bool, bool), PlatformError>;
+
     fn list_devices(&self) -> Result<Vec<AudioDevice>, PlatformError>;
     fn play(
         &self,

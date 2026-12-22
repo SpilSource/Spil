@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AssetLockFile",
+  "description": "Resolutions recorded in `assets.lock.yaml`.",
+  "type": "object",
+  "properties": {
+    "entries": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^url:https?://[^#\\s]+$|^path:assets/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.(png|jpe?g|webp|gif|svg|wav|ogg|mp3|flac)$": {
+          "$ref": "#/$defs/AssetLockEntry"
+        }
+      }
+    },
+    "version": {
+      "type": "integer",
+      "format": "uint8",
+      "const": 1,
+      "maximum": 255,
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "entries"
+  ],
+  "$defs": {
+    "AssetHash": {
+      "description": "Content hash: `sha256:` followed by 64 lowercase hex digits.",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "AssetLockEntry": {
+      "description": "Content identity, sniffed media type and optional URL refresh metadata.",
+      "type": "object",
+      "properties": {
+        "etag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fetched_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "media_type": {
+          "$ref": "#/$defs/MediaType"
+        },
+        "sha256": {
+          "$ref": "#/$defs/AssetHash"
+        },
+        "size": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "size",
+        "media_type"
+      ]
+    },
+    "MediaType": {
+      "description": "Content type of a stored asset. Always sniffed from the bytes, never taken from a header.",
+      "type": "string",
+      "enum": [
+        "png",
+        "jpeg",
+        "webp",
+        "gif",
+        "svg",
+        "wav",
+        "ogg",
+        "mp3",
+        "flac"
+      ]
+    }
+  }
+}

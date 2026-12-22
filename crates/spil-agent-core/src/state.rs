@@ -16,6 +16,16 @@ pub(super) fn declarations() -> Vec<StateKeyDecl> {
             },
         ),
         ("muted", StateType::Bool),
+        ("audio_monitor", StateType::Bool),
+        ("audio_mic", StateType::Bool),
+        (
+            "cache_bytes",
+            StateType::Number {
+                unit: Some("bytes".into()),
+                min: Some(0.0),
+                max: None,
+            },
+        ),
     ]
     .into_iter()
     .map(|(key, ty)| StateKeyDecl {
@@ -26,7 +36,11 @@ pub(super) fn declarations() -> Vec<StateKeyDecl> {
     .collect()
 }
 
-pub(super) fn entries(platform: &Platform, os: &str) -> BTreeMap<String, StateValue> {
+pub(super) fn entries(
+    platform: &Platform,
+    os: &str,
+    cache_bytes: usize,
+) -> BTreeMap<String, StateValue> {
     let app = platform
         .focused_window()
         .current()
@@ -40,11 +54,15 @@ pub(super) fn entries(platform: &Platform, os: &str) -> BTreeMap<String, StateVa
         .ok()
         .filter(|v| (0.0..=1.0).contains(v));
     let muted = platform.volume().is_muted().ok();
+    let routes = platform.audio_out().routes().ok();
     BTreeMap::from([
         ("os".into(), StateValue::Known(os.into())),
         ("focused_app".into(), known(app)),
         ("volume".into(), known(volume)),
         ("muted".into(), known(muted)),
+        ("audio_monitor".into(), known(routes.map(|r| r.0))),
+        ("audio_mic".into(), known(routes.map(|r| r.1))),
+        ("cache_bytes".into(), StateValue::Known(cache_bytes.into())),
     ])
 }
 

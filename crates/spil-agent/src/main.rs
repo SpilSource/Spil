@@ -62,6 +62,7 @@ fn main() -> Result<()> {
         Command::Run(args) => {
             let token = (!args.paired).then(cli::token).transpose()?;
             let platform = host::platform();
+            let cache_dir = args.data_dir.as_ref().map(|dir| dir.join("cache"));
             let data_dir = match args.data_dir {
                 Some(dir) => dir,
                 None => platform.paths().data_dir()?,
@@ -71,7 +72,12 @@ fn main() -> Result<()> {
                 None => {
                     let credentials = Credentials::load(&data_dir, &args.machine)
                         .context("could not load agent credentials; run spil-agent pair")?;
-                    Connection::paired(credentials).context("invalid agent credentials")?
+                    let cache_dir = match cache_dir {
+                        Some(dir) => dir,
+                        None => platform.paths().cache_dir()?,
+                    };
+                    Connection::paired(credentials, &cache_dir)
+                        .context("could not initialize paired agent")?
                 }
             };
             let agent = Agent::new(

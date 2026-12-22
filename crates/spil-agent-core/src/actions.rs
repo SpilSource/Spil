@@ -4,7 +4,7 @@ use schemars::{JsonSchema, schema_for};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use spil_platform::{Capability, Key, KeyChord, Platform};
-use spil_protocol::{ActionDecl, ActionInvoke, SideEffect};
+use spil_protocol::{ActionDecl, ActionInvoke, AssetHash, SideEffect};
 
 use super::{AgentError, Runtime, shell};
 
@@ -14,6 +14,13 @@ use params::*;
 pub(super) fn declarations(platform: &Platform, shell: bool, input: bool) -> Vec<ActionDecl> {
     let supported = platform.capabilities();
     let mut actions = Vec::new();
+    if supported.contains(Capability::AudioOut) {
+        actions.push(declare::<Play>(
+            "audio.play",
+            "Play sound",
+            SideEffect::Local,
+        ));
+    }
     if supported.contains(Capability::Media) {
         for (id, title) in [
             ("media.play_pause", "Play / pause"),
@@ -85,6 +92,34 @@ fn parse<P: DeserializeOwned>(params: &Value) -> Result<P, AgentError> {
         return Err(AgentError::Invalid);
     }
     P::deserialize(params).map_err(|_| AgentError::Invalid)
+}
+
+pub(super) struct Playback {
+    pub hash: AssetHash,
+    pub monitor: f32,
+    pub mic: f32,
+    pub duck: bool,
+}
+
+pub(super) fn playback(params: &Value) -> Result<Playback, AgentError> {
+    // Serde also accepts positional structs and externally tagged unit variants.
+    if !params["sound"].is_object() || params.get("route").is_some_and(|r| !r.is_string()) {
+        return Err(AgentError::Invalid);
+    }
+    let play = parse::<Play>(params)?;
+    let mut monitor = level(play.monitor)?;
+    let mut mic = level(play.mic)?;
+    match play.route {
+        Route::Both => (),
+        Route::Monitor => mic = 0.0,
+        Route::Mic => monitor = 0.0,
+    }
+    Ok(Playback {
+        hash: play.sound.asset,
+        monitor,
+        mic,
+        duck: play.duck,
+    })
 }
 
 pub(super) fn dispatch(

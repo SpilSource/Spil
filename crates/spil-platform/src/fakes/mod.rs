@@ -9,7 +9,7 @@ mod window;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-pub use audio::{FakeAudioOut, PlayedSound};
+pub use audio::{FakeAudioOut, PlayedSound, RoutedSound};
 pub use input::{FakeInput, FakeMedia, FakeVolume, InputEvent, MediaAction};
 pub use system::{
     FakeAutostart, FakeNotify, FakePaths, FakeShell, FakeUpdateInstall, Notification,

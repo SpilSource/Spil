@@ -10,6 +10,11 @@ publish = false
 
 [workspace.dependencies]
 spil-agent-core = { path = "crates/spil-agent-core" }
+spil-assets = { path = "crates/spil-assets" }
+spil-audio = { path = "crates/spil-audio" }
+spil-fetch = { path = "crates/spil-fetch" }
+spil-media = { path = "crates/spil-media" }
+spil-resolve = { path = "crates/spil-resolve" }
 spil-auth = { path = "crates/spil-auth" }
 spil-discovery = { path = "crates/spil-discovery" }
 spil-pair = { path = "crates/spil-pair" }
@@ -27,6 +32,9 @@ anyhow = "1.0.105"
 argon2 = "0.6.0"
 axum = "0.8.9"
 base64 = "0.23.1"
+cap-std = "4.0.3"
+cap-fs-ext = "4.0.3"
+cpal = "0.18.2"
 chacha20poly1305 = "0.11.0"
 clap = { version = "4.6.10", features = ["derive"] }
 futures-util = { version = "0.3.34", features = ["sink"] }
@@ -34,11 +42,17 @@ getrandom = { version = "0.4.4", features = ["std"] }
 hmac = "0.13.0"
 http-body-util = "0.1.5"
 hyper-util = { version = "0.1.22", features = ["server-auto", "tokio", "service"] }
+if-addrs = "0.16.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+infer = { version = "0.22.0", default-features = false }
+ipnet = { version = "2.12.3", features = ["serde"] }
 ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"] }
 mdns-sd = "0.23.0"
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "x509-parser", "pem"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+resvg = { version = "0.51.0", default-features = false }
+roxmltree = "0.21.3"
 rovo = "0.4.21"
 rust-embed = { version = "8.14.0", features = ["deterministic-timestamps", "debug-embed", "mime-guess"] }
 rustls = "0.23.49"
@@ -51,6 +65,7 @@ sha2 = "0.11.3"
 spake2 = "0.4.0"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
 subtle = "2.6.1"
+symphonia = { version = "0.6.1", default-features = false, features = ["wav", "pcm", "ogg", "vorbis", "mp3", "flac"] }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 time = { version = "0.3.55", default-features = false, features = ["parsing"] }

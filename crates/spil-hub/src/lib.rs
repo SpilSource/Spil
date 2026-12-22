@@ -1,10 +1,12 @@
 //! The Spil hub: HTTP API, surface sessions and authoritative deck state.
 
 pub mod api;
+mod audio;
 mod deck;
 mod pc;
 mod security;
 mod session;
+pub(crate) mod sources;
 mod state;
 mod store;
 #[cfg(feature = "embed-web")]
@@ -12,6 +14,7 @@ mod web;
 
 use ts_rs::TS;
 
+pub use audio::{AudioError, check_directories};
 pub use deck::DeckError;
 pub use pc::{PcBindings, PcError};
 pub use security::{HubSecurity, SecurityError};
@@ -28,6 +31,8 @@ pub fn app(state: AppState) -> axum::Router {
         .route("/ws", axum::routing::get(session::upgrade))
         .route("/agent", axum::routing::get(pc::upgrade))
         .merge(security::routes())
+        .merge(audio::routes())
+        .merge(sources::routes())
         .with_state(state.clone())
         .merge(api);
     #[cfg(feature = "embed-web")]
@@ -38,6 +43,8 @@ pub fn app(state: AppState) -> axum::Router {
 /// Writes TypeScript definitions of every hub DTO into the configured output directory.
 pub fn export_typescript(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     api::HealthResponse::export_all(cfg)?;
+    api::audio::export(cfg)?;
+    sources::export(cfg)?;
     api::devices::export(cfg)
 }
 
@@ -144,6 +151,13 @@ mod tests {
         assert!(ts.contains("export type HealthResponse"), "{ts}");
         assert!(ts.contains("status: string"), "{ts}");
         for name in [
+            "AudioBoard",
+            "AudioSegment",
+            "AudioRoute",
+            "AudioSettings",
+            "SoundPad",
+            "AudioTest",
+            "AudioRemove",
             "SessionInfo",
             "DeviceInfo",
             "PairOptions",

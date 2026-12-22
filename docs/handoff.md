@@ -1,6 +1,6 @@
-# Handoff: Milestone 3
+# Handoff: Milestone 4
 
-State as of 2026-12-17. Read this first, then `docs/decisions.md` (why things are the way they are), `docs/followups.md` (known gaps) and `docs/design/asset-sources.md` (approved asset design).
+Read this first, then `docs/decisions.md` (why things are the way they are), `docs/followups.md` (known gaps) and `docs/design/asset-sources.md` (approved asset design).
 
 ## Working rules
 
@@ -25,13 +25,15 @@ State as of 2026-12-17. Read this first, then `docs/decisions.md` (why things ar
 | `crates/spil-agent`, `spil-agent-core` | `capabilities [--json]`, `run --machine desk`, outbound connection, local approval, dispatch and state. |
 | `crates/spil-pki`, `spil-discovery`, `spil-pair` | Hub CA and pinned TLS, DNS-SD, channel-bound SPAKE2 with key confirmation. |
 | `crates/spil-auth`, `spil-vault` | SQLite session-guard store, admin password, WebAuthn and encrypted hub secrets. |
-| `crates/spil-cli` | `spil [--hub URL] health\|version`. |
+| `crates/spil-assets`, `spil-fetch`, `spil-resolve` | Confined CAS, policy-checked downloads, typed source planning, reviewed resolution and audit. |
+| `crates/spil-media`, `spil-audio` | Bounded decoders, hub-only visual validation, PC route detection and playback. |
+| `crates/spil-cli` | Hub health and version; local `assets` and `audit` commands. |
 | `crates/spil-connector-sdk`, `spil-connectors`, `spil-surface-sdk` | Empty skeletons (doc line only), filled in by later milestones. |
-| `xtask` | `cargo +stable xtask codegen [--check]` generates and verifies the TS contracts and six JSON Schemas. |
+| `xtask` | `cargo +stable xtask codegen [--check]` generates and verifies the TS contracts and seven JSON Schemas. |
 | `web/` | Svelte 5 + Vite + strict TS. Responsive Studio deck, WebSocket client, Vitest, Playwright and a strict gzipped JS+CSS budget below 250 KB. |
 | `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, codegen drift, Rust tests, six-target builds embedding one Vite artifact, frontend checks and Playwright. |
 
-## M3 review
+## M4 review
 
 The [quickstart](../README.md) covers all three binaries, the web UI, generation and checks.
 The [progress log](progress.md) records verification and implementation commits.
@@ -44,6 +46,13 @@ controls and local policy. `/?deck=pc` selects the `pc` stream. Follow the
 private device registry and is mandatory off loopback. `/?admin` manages
 enrollment and access. Use `spil-agent run --machine desk --paired` after
 enrollment. The local demo and bootstrap token are for loopback only.
+
+On the secured hub, open **Audio setup** from Admin and follow the
+[soundboard guide](soundboard.md). See [source review](asset-admin.md)
+and [CLI imports](assets-cli.md) for vendoring and maintenance. Keep
+`spil.private` outside `spil.d`. M5 should use `Request::for_button` and
+the same resolver for configuration plans, preserve authored references,
+and include the lock and blobs in the configuration commit.
 
 Review the six-target CI matrix after publishing. The project license is still undecided.
 

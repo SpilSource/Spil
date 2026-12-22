@@ -9,10 +9,9 @@ export default defineConfig({
   webServer: [
     {
       cwd: '..',
-      command: `cargo +stable run -j 4 -p spil-hub --features embed-web -- --bind ${hub} --database :memory: --pc-members desk-linux,desk-windows`,
+      command: `./target/debug/spil-hub --bind ${hub} --database :memory: --pc-members desk-linux,desk-windows`,
       env: { SPIL_AGENT_TOKEN: '0123456789abcdef0123456789abcdef' },
       url: `http://${hub}/api/health`,
-      timeout: 600_000,
     },
     {
       command: 'pnpm dev --host 127.0.0.1 --port 15173 --strictPort',

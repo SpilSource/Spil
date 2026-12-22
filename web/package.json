@@ -12,7 +12,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "test:e2e": "pnpm build && playwright test",
+    "test:e2e": "pnpm build && cargo +stable build -j 4 -p spil-agent -p spil-hub --features spil-hub/embed-web --locked && playwright test",
     "size": "node scripts/size-budget.mjs"
   },
   "devDependencies": {

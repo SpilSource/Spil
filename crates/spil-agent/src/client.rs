@@ -1,7 +1,8 @@
+mod assets;
 mod pair;
 mod session;
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
@@ -26,6 +27,7 @@ use tokio_tungstenite::{
 };
 
 use crate::{cli::Hub, credentials::Credentials};
+use assets::Assets;
 
 pub(crate) use pair::pair;
 
@@ -35,19 +37,21 @@ type Socket = WebSocketStream<Box<dyn Transport>>;
 
 pub(crate) enum Connection {
     Local(SocketAddr, SecretString),
-    Paired(Hub, TlsConnector),
+    Paired(Hub, TlsConnector, Arc<Assets>),
 }
 
 impl Connection {
-    pub(crate) fn paired(credentials: Credentials) -> Result<Self> {
+    pub(crate) fn paired(credentials: Credentials, cache_dir: &Path) -> Result<Self> {
         let config = spil_pki::client_config(
             &credentials.fingerprint,
             Some((&credentials.cert, &credentials.key)),
         )?;
-        Ok(Self::Paired(
-            credentials.hub.parse()?,
-            Arc::new(config).into(),
-        ))
+        let hub = credentials.hub.parse()?;
+        let cache_dir = cache_dir
+            .join("sounds")
+            .join(spil_pki::fingerprint(&credentials.cert));
+        let assets = Assets::new(&hub, config.clone(), &cache_dir)?;
+        Ok(Self::Paired(hub, Arc::new(config).into(), Arc::new(assets)))
     }
 
     fn credential(&self) -> Credential {
@@ -66,7 +70,7 @@ impl Connection {
                 tcp.set_nodelay(true)?;
                 upgrade(format!("ws://{addr}/agent"), Box::new(tcp)).await
             }
-            Self::Paired(hub, connector) => {
+            Self::Paired(hub, connector, _) => {
                 let stream = tls(hub, connector).await?;
                 upgrade(format!("wss://{}/agent", hub.address), Box::new(stream)).await
             }
@@ -82,17 +86,25 @@ const MAX_ACTIONS: usize = 4;
 // Keep limits across connections: dropping a session cannot stop a blocking OS call.
 struct Workers {
     agent: Agent,
+    assets: Option<Arc<Assets>>,
     actions: Arc<Semaphore>,
     poll: Arc<Semaphore>,
 }
 
 pub(crate) async fn run(agent: Agent, hub: Connection, machine: String) -> Result<()> {
     let core = agent.clone();
-    let capabilities = spawn_blocking(move || {
+    let mut capabilities = spawn_blocking(move || {
         core.set_status(TrayStatus::Offline);
         core.capabilities()
     })
     .await?;
+    let assets = match &hub {
+        Connection::Paired(_, _, assets) => Some(assets.clone()),
+        Connection::Local(..) => {
+            capabilities.actions.retain(|a| a.id != "audio.play");
+            None
+        }
+    };
     let hello = Hello {
         role: Role::Agent,
         kind: machine,
@@ -103,6 +115,7 @@ pub(crate) async fn run(agent: Agent, hub: Connection, machine: String) -> Resul
     };
     let workers = Workers {
         agent: agent.clone(),
+        assets,
         actions: Arc::new(Semaphore::new(MAX_ACTIONS)),
         poll: Arc::new(Semaphore::new(1)),
     };

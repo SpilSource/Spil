@@ -29,6 +29,7 @@ pub struct AppState {
     pub(crate) deck: Arc<Deck>,
     pub(crate) pc: Option<Arc<Pc>>,
     pub(crate) security: Option<Arc<crate::HubSecurity>>,
+    pub(crate) audio: Option<Arc<crate::audio::Audio>>,
     pub(crate) store: Arc<Store>,
     commands: mpsc::Sender<Command>,
 }
@@ -67,6 +68,7 @@ impl AppState {
             hub_id: store.hub_id().into(),
             pc: None,
             security: None,
+            audio: None,
             store: store.clone(),
             commands,
         };

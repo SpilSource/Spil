@@ -1,3 +1,4 @@
+mod assets;
 mod cli;
 mod hub;
 
@@ -10,6 +11,12 @@ use cli::{Cli, Command};
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Command::Assets(command) => {
+            assets::run(command, &cli.config_dir, &cli.security_dir).await?
+        }
+        Command::Audit { limit } => {
+            assets::audit(&cli.config_dir, &cli.security_dir, limit).await?
+        }
         Command::Version => println!("spil {}", env!("CARGO_PKG_VERSION")),
         Command::Health => {
             let mut client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());

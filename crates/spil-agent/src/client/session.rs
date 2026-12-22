@@ -1,6 +1,7 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use anyhow::{Result, bail, ensure};
+use spil_agent_core::{AgentError, PreparedAction};
 use spil_protocol::{
     ActionAck, ActionInvoke, ActionLifecycle, ActionPhase, ErrorObject, InvocationId, Message,
     Request, RequestId, Response, RpcMethod, StateDelta, StateSnapshot, StateValue,
@@ -12,11 +13,11 @@ use spil_protocol::{
 };
 use tokio::{
     sync::OwnedSemaphorePermit,
-    task::JoinSet,
+    task::{JoinSet, spawn_blocking},
     time::{MissedTickBehavior, interval, sleep},
 };
 
-use super::{Socket, Workers, receive, send};
+use super::{Assets, Socket, Workers, receive, send};
 
 type Entries = BTreeMap<String, StateValue>;
 
@@ -26,10 +27,14 @@ struct Session<'a> {
     subscribed: bool,
     pending: Option<RequestId>,
     samples: JoinSet<Entries>,
-    actions: JoinSet<(InvocationId, ActionPhase, OwnedSemaphorePermit)>,
+    actions: JoinSet<(InvocationId, ActionPhase, Arc<OwnedSemaphorePermit>)>,
 }
 
 pub(super) async fn serve(socket: &mut Socket, machine: &str, workers: &Workers) -> Result<()> {
+    let mut prefetch = JoinSet::new();
+    if let Some(assets) = workers.assets.clone() {
+        prefetch.spawn(async move { assets.sync().await });
+    }
     let mut session = Session {
         workers,
         snapshot: StateSnapshot {
@@ -97,9 +102,10 @@ impl Session<'_> {
             && let Ok(permit) = self.workers.poll.clone().try_acquire_owned()
         {
             let agent = self.workers.agent.clone();
+            let assets = self.workers.assets.clone();
             self.samples.spawn_blocking(move || {
                 let _permit = permit;
-                agent.entries()
+                agent.entries_with_cache(assets.map_or(0, |assets| assets.bytes()))
             });
         }
     }
@@ -151,7 +157,7 @@ impl Session<'_> {
         action: ActionInvoke,
     ) -> Result<()> {
         let invocation = action.invocation.clone();
-        let execute = self.workers.agent.prepare(action);
+        let prepared = self.workers.agent.prepare_action(action);
         let ack = ActionAck {
             invocation: invocation.clone(),
         };
@@ -164,8 +170,10 @@ impl Session<'_> {
             return lifecycle(socket, &invocation, busy).await;
         };
         lifecycle(socket, &invocation, ActionPhase::Running).await?;
-        self.actions.spawn_blocking(move || {
-            let phase = match execute() {
+        let assets = self.workers.assets.clone();
+        let permit = Arc::new(permit);
+        self.actions.spawn(async move {
+            let phase = match execute(prepared, assets, permit.clone()).await {
                 Ok(()) => ActionPhase::Done,
                 Err(error) => ActionPhase::Failed {
                     reason: error.to_string(),
@@ -176,6 +184,31 @@ impl Session<'_> {
         });
         Ok(())
     }
+}
+
+async fn execute(
+    action: Result<PreparedAction, AgentError>,
+    assets: Option<Arc<Assets>>,
+    permit: Arc<OwnedSemaphorePermit>,
+) -> Result<(), AgentError> {
+    let action = action?;
+    let sound = match action.asset() {
+        Some(hash) => Some(
+            assets
+                .ok_or(AgentError::Unavailable)?
+                .sound(hash)
+                .await
+                .map_err(|_| AgentError::Sound)?,
+        ),
+        None => None,
+    };
+    spawn_blocking(move || {
+        // The socket may close while an OS call is still running.
+        let _permit = permit;
+        action.execute(sound)
+    })
+    .await
+    .map_err(|_| AgentError::Failed)?
 }
 
 async fn lifecycle(

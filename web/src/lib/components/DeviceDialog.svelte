@@ -174,6 +174,7 @@
             <div class="row">
               <label><input type="checkbox" value="studio" bind:group={profiles} />Studio</label>
               <label><input type="checkbox" value="pc" bind:group={profiles} />PC</label>
+              <label><input type="checkbox" value="audio" bind:group={profiles} />Soundboard</label>
             </div>
             <p>
               {profiles.length
@@ -193,31 +194,35 @@
                 aria-describedby="button-help"
               />
             </label>
-            <p id="button-help">Separate IDs with commas. Leave blank for all buttons.</p>
-            <details>
-              <summary>Choose buttons</summary>
-              {#each Object.entries(controls) as [profile, ids] (profile)}
-                {#if !profiles.length || profiles.includes(profile)}
-                  <fieldset>
-                    <legend>{profile === 'pc' ? 'PC' : 'Studio'}</legend>
-                    <div class="row">
-                      {#each ids as id (id)}
-                        <button
-                          class="action"
-                          type="button"
-                          aria-pressed={buttons.includes(id)}
-                          onclick={() => {
-                            toggle(id);
-                          }}
-                        >
-                          {id}
-                        </button>
-                      {/each}
-                    </div>
-                  </fieldset>
-                {/if}
-              {/each}
-            </details>
+            <p id="button-help">
+              Separate button or pad IDs with commas. Leave blank for all buttons.
+            </p>
+            {#if !profiles.length || profiles.includes('studio') || profiles.includes('pc')}
+              <details>
+                <summary>Choose buttons</summary>
+                {#each Object.entries(controls) as [profile, ids] (profile)}
+                  {#if !profiles.length || profiles.includes(profile)}
+                    <fieldset>
+                      <legend>{profile === 'pc' ? 'PC' : 'Studio'}</legend>
+                      <div class="row">
+                        {#each ids as id (id)}
+                          <button
+                            class="action"
+                            type="button"
+                            aria-pressed={buttons.includes(id)}
+                            onclick={() => {
+                              toggle(id);
+                            }}
+                          >
+                            {id}
+                          </button>
+                        {/each}
+                      </div>
+                    </fieldset>
+                  {/if}
+                {/each}
+              </details>
+            {/if}
           </div>
         {:else}
           <p>Use the machine ID configured on your PC. This PIN grants agent access only.</p>

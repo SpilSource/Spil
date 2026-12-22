@@ -12,6 +12,8 @@ use tokio_tungstenite::{WebSocketStream, accept_async, tungstenite::Message};
 
 use super::{Agent, Arc, Connection, MAX_ACTIONS, SecretString, run};
 
+mod audio;
+
 type Socket = WebSocketStream<TcpStream>;
 
 async fn recv(socket: &mut Socket) -> Value {
@@ -32,6 +34,13 @@ async fn subscribe(listener: &TcpListener, fake: &FakePlatform) -> (Socket, Valu
     assert!(client.is_ok(), "agent did not connect");
     let mut socket = accept_async(client.unwrap().unwrap().0).await.unwrap();
     let hello = recv(&mut socket).await;
+    assert!(
+        !hello["params"]["capabilities"]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == "audio.play")
+    );
     assert_eq!(fake.tray.status(), Some(TrayStatus::Offline));
     send(
         &mut socket,

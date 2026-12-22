@@ -12,6 +12,9 @@ pub(crate) struct Args {
     /// Path to the hub SQLite database, or :memory: for a disposable session
     #[arg(long, default_value = "spil.db")]
     pub(crate) database: PathBuf,
+    /// Hub-owned config and vendored assets directory
+    #[arg(long, default_value = "spil.d")]
+    pub(crate) config_dir: PathBuf,
     /// Enable the local PC deck with a comma-separated group in priority order
     #[arg(long, value_delimiter = ',')]
     pub(crate) pc_members: Vec<String>,

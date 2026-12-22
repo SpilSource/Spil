@@ -1,6 +1,7 @@
 //! Synchronous agent policy and dispatch. Keep one agent across hub connections.
 
 mod actions;
+mod cache;
 mod policy;
 mod shell;
 mod state;
@@ -15,8 +16,9 @@ use std::time::Instant;
 
 use sha2::{Digest, Sha256};
 use spil_platform::{Capability, Platform, TrayStatus};
-use spil_protocol::{ActionInvoke, Capabilities, StateValue};
+use spil_protocol::{ActionInvoke, AssetHash, Capabilities, StateValue};
 
+pub use cache::{MAX_SOUND_BYTES, SoundCache, VerifiedSound};
 use policy::Policy;
 
 /// Safe to report to the hub. Backend errors, scripts and input can contain credentials.
@@ -36,12 +38,60 @@ pub enum AgentError {
     Policy,
     #[error("platform action failed")]
     Failed,
+    #[error("sound unavailable or invalid")]
+    Sound,
     #[error("shell command timed out")]
     Timeout,
 }
 
 #[derive(Clone)]
 pub struct Agent(Arc<Runtime>);
+
+/// One reserved invocation. Only a validated playback can initiate a download.
+pub struct PreparedAction {
+    agent: Agent,
+    work: Work,
+}
+
+enum Work {
+    Play(actions::Playback),
+    Local(ActionInvoke, Instant),
+}
+
+impl std::fmt::Debug for PreparedAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedAction").finish_non_exhaustive()
+    }
+}
+
+impl PreparedAction {
+    pub fn asset(&self) -> Option<AssetHash> {
+        match &self.work {
+            Work::Play(play) => Some(play.hash),
+            Work::Local(..) => None,
+        }
+    }
+
+    pub fn execute(self, sound: Option<VerifiedSound>) -> Result<(), AgentError> {
+        if self.agent.shutdown_requested() {
+            return Err(AgentError::Unavailable);
+        }
+        let runtime = &self.agent.0;
+        match self.work {
+            Work::Local(action, received) => actions::dispatch(runtime, &action, received),
+            Work::Play(play) => {
+                let sound = sound
+                    .filter(|s| s.hash == play.hash)
+                    .ok_or(AgentError::Sound)?;
+                runtime
+                    .platform
+                    .audio_out()
+                    .play_sound(&sound.bytes, play.monitor, play.mic, play.duck)
+                    .map_err(|_| AgentError::Failed)
+            }
+        }
+    }
+}
 
 struct Runtime {
     platform: Platform,
@@ -93,11 +143,15 @@ impl Agent {
     }
 
     pub fn entries(&self) -> BTreeMap<String, StateValue> {
-        state::entries(&self.0.platform, &self.0.os)
+        self.entries_with_cache(0)
+    }
+
+    pub fn entries_with_cache(&self, cache_bytes: usize) -> BTreeMap<String, StateValue> {
+        state::entries(&self.0.platform, &self.0.os, cache_bytes)
     }
 
     pub fn execute(&self, action: &ActionInvoke) -> Result<(), AgentError> {
-        self.execute_received(action, Instant::now())
+        self.prepare_action(action.clone())?.execute(None)
     }
 
     /// Capture receipt before the network acknowledgement or any worker queue.
@@ -105,12 +159,12 @@ impl Agent {
         &self,
         action: ActionInvoke,
     ) -> impl FnOnce() -> Result<(), AgentError> + Send + 'static {
-        let received = Instant::now();
-        let agent = self.clone();
-        move || agent.execute_received(&action, received)
+        let prepared = self.prepare_action(action);
+        move || prepared?.execute(None)
     }
 
-    fn execute_received(&self, action: &ActionInvoke, started: Instant) -> Result<(), AgentError> {
+    pub fn prepare_action(&self, action: ActionInvoke) -> Result<PreparedAction, AgentError> {
+        let received = Instant::now();
         let id = action.invocation.as_str();
         if id.is_empty() || id.len() > 256 {
             return Err(AgentError::Invalid);
@@ -140,7 +194,15 @@ impl Agent {
         {
             return Err(AgentError::Unavailable);
         }
-        actions::dispatch(&self.0, action, started)
+        let work = if action.action == "audio.play" {
+            Work::Play(actions::playback(&action.params)?)
+        } else {
+            Work::Local(action, received)
+        };
+        Ok(PreparedAction {
+            agent: self.clone(),
+            work,
+        })
     }
 
     pub fn set_status(&self, status: TrayStatus) {

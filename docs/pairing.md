@@ -31,6 +31,8 @@ Omit the password environment variable on later starts. The hub stores an
 encrypted Argon2id verifier. Keep `spil.db` and `spil.private/` together and
 private to the service account. `--security-dir` changes the latter location.
 It contains the identity, session database, passkeys, audit and vault keys.
+Keep this directory and your external TLS key outside `--config-dir` (default
+`spil.d/`). The configuration and private directories cannot contain each other.
 Do not delete it to troubleshoot a connection. Use `--no-discovery` to opt
 out of `_spil._tcp.local.` multicast advertisement. With no mDNS on the LAN,
 use a working DNS name or the server IP in `--origin` on the **first** run.

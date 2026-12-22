@@ -23,6 +23,16 @@ async fn main() -> Result<()> {
     if args.origin.is_none() && !args.bind.ip().is_loopback() {
         anyhow::bail!("set --origin to enable authenticated LAN access");
     }
+    if args.origin.is_some() {
+        // Check before creating any files a config commit could pick up.
+        spil_hub::check_directories(&args.config_dir, &args.security_dir)?;
+        let root = args.config_dir.canonicalize()?;
+        if let Some(key) = &args.tls_key
+            && key.canonicalize()?.starts_with(&root)
+        {
+            anyhow::bail!("keep the TLS key outside the configuration repository");
+        }
+    }
     let mut state = AppState::open(&args.database)
         .await
         .with_context(|| format!("opening hub database {}", args.database.display()))?;
@@ -41,7 +51,10 @@ async fn main() -> Result<()> {
             )
             .await?,
         );
-        state = state.with_security(s.clone());
+        state = state
+            .with_security(s.clone())
+            .with_assets(&args.config_dir)?;
+        state.start_asset_scrub();
         Some(s)
     } else {
         None

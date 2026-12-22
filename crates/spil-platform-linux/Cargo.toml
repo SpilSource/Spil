@@ -10,10 +10,14 @@ publish.workspace = true
 ksni.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+spil-audio.workspace = true
 spil-platform.workspace = true
 wayland-client.workspace = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(unix)'.dev-dependencies]
+serde_json.workspace = true
+spil-audio.workspace = true
+spil-platform.workspace = true
 tempfile.workspace = true
 
 [lints]

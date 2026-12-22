@@ -37,6 +37,10 @@ pub fn platform() -> Platform {
         .with_input(Arc::new(input::Keyboard))
         .with_media(Arc::new(input::Keyboard))
         .with_volume(Arc::new(volume::CoreAudio))
+        .with_audio_out(Arc::new(spil_audio::Soundboard::new(
+            spil_audio::Backend::Wasapi,
+            volume::CoreAudio,
+        )))
         .with_focused_window(Arc::new(focus::Foreground));
     tray::install(platform)
 }
@@ -55,6 +59,7 @@ mod tests {
             Capability::Input,
             Capability::Media,
             Capability::Volume,
+            Capability::AudioOut,
             Capability::FocusedWindow,
             Capability::Tray,
             Capability::Notify,

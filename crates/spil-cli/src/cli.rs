@@ -15,6 +15,12 @@ pub(crate) struct Cli {
     /// Trust only this verified Spil CA (DER) for HTTPS
     #[arg(long, global = true, env = "SPIL_CA_CERT")]
     pub(crate) ca_cert: Option<std::path::PathBuf>,
+    /// Local hub configuration repository (assets and audit)
+    #[arg(long, global = true, default_value = "spil.d")]
+    pub(crate) config_dir: std::path::PathBuf,
+    /// Local hub private settings and audit database, outside the config repository
+    #[arg(long, global = true, default_value = "spil.private")]
+    pub(crate) security_dir: std::path::PathBuf,
 
     #[command(subcommand)]
     pub(crate) command: Command,
@@ -26,6 +32,14 @@ pub(crate) enum Command {
     Health,
     /// Print the CLI version
     Version,
+    /// Administer assets locally on the hub machine
+    #[command(subcommand)]
+    Assets(crate::assets::Command),
+    /// Show local asset audit records, newest first (one JSON object per line)
+    Audit {
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+    },
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use spil_model::machine::MachineGroup;
 use spil_protocol::{
     ActionInvoke, ActionPhase, ErrorObject, SecretString, StateDelta, StateSnapshot, StateValue,
 };
-use tokio::sync::{Mutex, broadcast, mpsc};
+use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
 
 use crate::AppState;
 use crate::state::{Event, MAX_SEQUENCE, Subscription, event};
@@ -55,6 +55,7 @@ struct Peer {
 #[derive(Debug)]
 struct Registry {
     peers: HashMap<String, Peer>,
+    selection: u64,
     snapshot: Arc<StateSnapshot>,
     events: broadcast::Sender<Arc<Event>>,
     pending: Option<Pending>,
@@ -62,16 +63,19 @@ struct Registry {
 
 struct Pending {
     machine: String,
-    index: usize,
+    origin: Origin,
     action: ActionInvoke,
     phase: ActionPhase,
 }
 
+enum Origin {
+    Deck(usize),
+    Request(oneshot::Sender<ActionPhase>),
+}
+
 impl std::fmt::Debug for Pending {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Pending")
-            .field("index", &self.index)
-            .finish_non_exhaustive()
+        f.debug_struct("Pending").finish_non_exhaustive()
     }
 }
 
@@ -123,6 +127,7 @@ impl AppState {
         };
         let registry = Registry {
             peers: HashMap::new(),
+            selection: 0,
             snapshot: Arc::new(StateSnapshot {
                 stream: "pc".into(),
                 seq: 0,
@@ -182,6 +187,9 @@ impl Registry {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let seq = self.snapshot.seq + 1;
+        if entries.get("machine") != self.snapshot.entries.get("machine") {
+            self.selection = seq;
+        }
         self.snapshot = Arc::new(StateSnapshot {
             stream: "pc".into(),
             seq,
@@ -199,8 +207,11 @@ impl Registry {
     }
 
     fn publish(&self, pending: &Pending) {
+        let Origin::Deck(index) = pending.origin else {
+            return;
+        };
         let _ = self.events.send(Arc::new(Event {
-            action: Some((pending.index, event(&pending.action, pending.phase.clone()))),
+            action: Some((index, event(&pending.action, pending.phase.clone()))),
             delta: None,
             snapshot: self.snapshot.clone(),
         }));
@@ -248,7 +259,7 @@ impl Pc {
         if peer.send.try_send(action.clone()).is_ok() {
             let pending = Pending {
                 machine: name.to_owned(),
-                index,
+                origin: Origin::Deck(index),
                 action,
                 phase: ActionPhase::Accepted,
             };
@@ -279,6 +290,9 @@ impl Pc {
             if let Some(finished) = registry.pending.take() {
                 registry.publish(&finished);
                 drop(registry);
+                if let Origin::Request(reply) = finished.origin {
+                    let _ = reply.send(finished.phase.clone());
+                }
                 let terminal = event(&finished.action, finished.phase);
                 // The OS operation already happened. A journal error cannot undo it.
                 if let Err(error) = hub.store.record(&finished.action, &terminal, None).await {
@@ -288,5 +302,81 @@ impl Pc {
         } else if let Some(pending) = &registry.pending {
             registry.publish(pending);
         }
+    }
+}
+
+impl Pc {
+    pub(crate) async fn cache_bytes(&self, machine: &str) -> Option<u64> {
+        let registry = self.registry.lock().await;
+        let StateValue::Known(value) = registry
+            .peers
+            .get(machine)?
+            .entries
+            .as_ref()?
+            .get("cache_bytes")?
+        else {
+            return None;
+        };
+        value.as_u64()
+    }
+
+    pub(crate) async fn outputs(&self) -> (crate::api::audio::AudioBoard, u64) {
+        let registry = self.registry.lock().await;
+        let mut board = crate::api::audio::AudioBoard::default();
+        let Some(name) = bindings::known(&registry.snapshot, "machine").and_then(|v| v.as_str())
+        else {
+            return (board, registry.selection);
+        };
+        board.machine = Some(name.to_owned());
+        board.os = bindings::known(&registry.snapshot, "os")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned);
+        if let Some(peer) = registry.peers.get(name)
+            && peer.actions.iter().any(|a| a == "audio.play")
+            && let Some(entries) = &peer.entries
+        {
+            let ready = |k| matches!(entries.get(k), Some(StateValue::Known(v)) if v==true);
+            board.monitor = ready("audio_monitor");
+            board.mic = ready("audio_mic");
+        }
+        (board, registry.selection)
+    }
+
+    // Reserve the action in the same critical section used by physical deck
+    // presses. A failed send or disconnection is terminal, even during failover.
+    pub(crate) async fn invoke(
+        &self,
+        machine: &str,
+        selection: u64,
+        action: ActionInvoke,
+    ) -> crate::security::HttpResult<ActionPhase> {
+        use axum::http::StatusCode;
+        let (reply, receiver) = oneshot::channel();
+        {
+            let mut registry = self.registry.lock().await;
+            if registry.pending.is_some() || registry.selection != selection {
+                return Err(StatusCode::CONFLICT);
+            }
+            let peer = registry
+                .peers
+                .get(machine)
+                .filter(|p| {
+                    p.entries.is_some()
+                        && p.actions.contains(&action.action)
+                        && bindings::known(&registry.snapshot, "machine")
+                            .is_some_and(|v| v == machine)
+                })
+                .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+            peer.send
+                .try_send(action.clone())
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            registry.pending = Some(Pending {
+                machine: machine.into(),
+                origin: Origin::Request(reply),
+                action,
+                phase: ActionPhase::Accepted,
+            });
+        }
+        receiver.await.map_err(|_| StatusCode::BAD_GATEWAY)
     }
 }

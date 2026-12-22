@@ -68,6 +68,20 @@ impl Volume for Unsupported {
 }
 
 impl AudioOut for Unsupported {
+    fn play_sound(
+        &self,
+        _bytes: &[u8],
+        _monitor: f32,
+        _mic: f32,
+        _duck: bool,
+    ) -> Result<(), PlatformError> {
+        unsupported(Capability::AudioOut)
+    }
+
+    fn routes(&self) -> Result<(bool, bool), PlatformError> {
+        unsupported(Capability::AudioOut)
+    }
+
     fn list_devices(&self) -> Result<Vec<AudioDevice>, PlatformError> {
         unsupported(Capability::AudioOut)
     }
@@ -184,6 +198,8 @@ mod tests {
         assert_unsupported(u.is_muted(), Capability::Volume);
         assert_unsupported(u.set_muted(true), Capability::Volume);
         assert_unsupported(u.list_devices(), Capability::AudioOut);
+        assert_unsupported(u.routes(), Capability::AudioOut);
+        assert_unsupported(u.play_sound(b"sound", 1., 1., false), Capability::AudioOut);
         assert_unsupported(
             u.play(&AudioDeviceId("d".into()), Path::new("a.wav"))
                 .map(|_| ()),

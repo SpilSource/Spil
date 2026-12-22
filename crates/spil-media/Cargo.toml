@@ -1,0 +1,23 @@
+[package]
+name = "spil-media"
+description = "Bounded sound decoding and optional hub media inspection for Spil"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+visual = ["dep:image", "dep:resvg", "dep:roxmltree", "dep:spil-model"]
+
+[dependencies]
+image = { workspace = true, optional = true }
+infer.workspace = true
+resvg = { workspace = true, optional = true }
+roxmltree = { workspace = true, optional = true }
+spil-model = { workspace = true, optional = true }
+symphonia.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

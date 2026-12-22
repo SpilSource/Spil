@@ -226,6 +226,10 @@ it('waits for QR redemption even in an already authenticated browser', async () 
 
 it('keeps TLS setup collapsed until requested and distinguishes the hub and CA fingerprints', async () => {
   await openAdmin();
+  expect(screen.queryByRole('link', { name: 'Audio setup' })).toHaveAttribute(
+    'href',
+    '/?admin&audio',
+  );
   const summary = screen.getByText('TLS setup');
   expect(summary.closest('details')).not.toHaveAttribute('open');
   await userEvent.click(summary);
@@ -368,6 +372,30 @@ it('selects individual PC controls without typing IDs', async () => {
   await userEvent.click(button('pc.mute'));
   await userEvent.click(button('pc.play'));
   expect(screen.getByLabelText('Button IDs')).toHaveValue('pc.mute');
+});
+
+it('allows restricting browser access to soundboard pads', async () => {
+  await userEvent.click(await openAdmin());
+  await userEvent.click(screen.getByLabelText('Soundboard'));
+  expect(screen.queryByText('Choose buttons')).toBeNull();
+  await userEvent.type(screen.getByLabelText('Device name'), 'Stage');
+  await userEvent.type(screen.getByLabelText('Button IDs'), 'bell');
+  request.mockResolvedValueOnce(
+    Response.json({
+      qr: 'data:image/svg+xml;base64,PHN2Zy8+',
+      url: 'https://hub/#pair=stage',
+      pin: null,
+      expires_at: Math.floor(Date.now() / 1000) + 60,
+    }),
+  );
+  await userEvent.click(button('Create QR code'));
+  expectPost('pair/open', {
+    name: 'Stage',
+    scopes: ['surface:press'],
+    profiles: ['audio'],
+    buttons: ['bell'],
+  });
+  expect(await screen.findByLabelText('Single-use link')).toHaveValue('https://hub/#pair=stage');
 });
 
 it('shows telemetry, edits scope restrictions and requires confirmation to revoke', async () => {

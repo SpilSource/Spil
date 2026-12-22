@@ -15,7 +15,7 @@ use super::{HubSecurity, SecurityError};
 /// Created by the listener, never from a proxy header or JSON credential.
 #[derive(Clone)]
 pub(crate) struct TlsPeer {
-    pub(super) fingerprint: Option<String>,
+    pub(crate) fingerprint: Option<String>,
     pub(super) exporter: [u8; 32],
 }
 

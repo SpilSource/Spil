@@ -48,6 +48,9 @@ fn unsupported_platform_has_unknown_readings_and_no_actions() {
             ("focused_app".into(), StateValue::Unknown),
             ("muted".into(), StateValue::Unknown),
             ("volume".into(), StateValue::Unknown),
+            ("audio_monitor".into(), StateValue::Unknown),
+            ("audio_mic".into(), StateValue::Unknown),
+            ("cache_bytes".into(), StateValue::Known(json!(0))),
         ])
     );
 }
@@ -70,7 +73,8 @@ fn opt_in_is_per_capability_and_requires_a_tray() {
         assert_eq!(effect("input.chord"), input.then_some(SideEffect::Input));
         assert_eq!(effect("media.next"), Some(SideEffect::Local));
         assert_eq!(effect("volume.app_set"), Some(SideEffect::Local));
-        assert_eq!(caps.state.len(), 4);
+        assert_eq!(effect("audio.play"), Some(SideEffect::Local));
+        assert_eq!(caps.state.len(), 7);
         for action in &caps.actions {
             assert_eq!(action.params_schema["type"], "object");
             assert_eq!(action.params_schema["additionalProperties"], false);
@@ -106,6 +110,96 @@ fn opt_in_is_per_capability_and_requires_a_tray() {
             .iter()
             .any(|a| a.id.starts_with("volume.app_"))
     );
+}
+
+#[test]
+fn audio_only_accepts_a_resolved_hash_and_exact_route_options() {
+    let dir = tempdir().unwrap();
+    let fake = FakePlatform::new(dir.path());
+    let agent = Agent::new(fake.platform(), "linux", dir.path().into(), true, true).unwrap();
+    let hash = spil_protocol::AssetHash::from_digest([1; 32]);
+    let sound = json!({"asset":hash});
+    for (n, params) in [
+        json!({}),
+        json!({"sound":hash}),
+        json!({"sound":[hash]}),
+        json!({"sound":{"asset":"sha256:ABC"}}),
+        json!({"sound":{"url":"https://example.org/a.wav"}}),
+        json!({"sound":{"path":"assets/a.wav"}}),
+        json!({"sound":{"asset":hash,"path":"assets/a.wav"}}),
+        json!({"sound":sound,"url":"https://example.org/a.wav"}),
+        json!({"sound":sound,"route":"default"}),
+        json!({"sound":sound,"route":null}),
+        json!({"sound":sound,"route":{"mic":null}}),
+        json!({"sound":sound,"monitor":1.000000001,"route":"mic"}),
+        json!({"sound":sound,"mic":-0.1,"route":"monitor"}),
+        json!({"sound":sound,"duck":1}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let action = request(&n.to_string(), "audio.play", params);
+        assert!(
+            matches!(agent.execute(&action), Err(AgentError::Invalid)),
+            "{n}"
+        );
+    }
+    assert!(fake.notify.sent().is_empty());
+}
+
+#[test]
+fn playback_binds_verified_content_and_routes_to_the_invocation() {
+    let dir = tempdir().unwrap();
+    let fake = FakePlatform::new(dir.path());
+    let agent = Agent::new(fake.platform(), "linux", dir.path().into(), false, false).unwrap();
+    let mut cache = SoundCache::open(dir.path(), 100).unwrap();
+    let hash = AssetHash::from_digest(Sha256::digest(b"bell").into());
+    let other = AssetHash::from_digest(Sha256::digest(b"other").into());
+    let sound = json!({"asset":hash});
+    let state = agent.entries_with_cache(9);
+    assert_eq!(state["audio_monitor"], StateValue::Known(json!(true)));
+    assert_eq!(state["audio_mic"], StateValue::Known(json!(true)));
+    assert_eq!(state["cache_bytes"], StateValue::Known(json!(9)));
+    let action = request("wrong", "audio.play", json!({"sound":sound}));
+    let prepared = agent.prepare_action(action.clone()).unwrap();
+    assert_eq!(prepared.asset(), Some(hash));
+    let wrong = cache.insert(other, b"other".to_vec()).unwrap();
+    assert!(matches!(
+        prepared.execute(Some(wrong)),
+        Err(AgentError::Sound)
+    ));
+    assert!(matches!(
+        agent.prepare_action(action),
+        Err(AgentError::Duplicate)
+    ));
+    assert!(fake.audio_out.routed().is_empty());
+    for (n, (params, expected)) in [
+        (json!({"sound":sound}), (1.0, 1.0, false)),
+        (
+            json!({"sound":sound,"route":"both","monitor":0.2,"mic":0.5,"duck":true}),
+            (0.2, 0.5, true),
+        ),
+        (
+            json!({"sound":sound,"route":"monitor","monitor":0.25}),
+            (0.25, 0.0, false),
+        ),
+        (
+            json!({"sound":sound,"route":"mic","mic":0.75}),
+            (0.0, 0.75, false),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let prepared = agent
+            .prepare_action(request(&n.to_string(), "audio.play", params))
+            .unwrap();
+        let verified = cache.insert(hash, b"bell".to_vec()).unwrap();
+        assert!(prepared.execute(Some(verified)).is_ok());
+        let routed = &fake.audio_out.routed()[n];
+        assert_eq!(routed.bytes, b"bell");
+        assert_eq!((routed.monitor, routed.mic, routed.duck), expected);
+    }
 }
 
 #[test]

@@ -13,15 +13,19 @@
   import Dialog from '$lib/components/Dialog.svelte';
   import Login from '$lib/components/Login.svelte';
   import Admin from '$lib/components/Admin.svelte';
+  import AudioPage from '$lib/components/audio/AudioPage.svelte';
   import App from './App.svelte';
   import '$lib/styles/account.css';
 
-  const adminPage = new URLSearchParams(location.search).has('admin');
+  const params = new URLSearchParams(location.search);
+  const adminPage = params.has('admin');
+  let audioPage = $state(false);
   let attempt = 0;
   let session = $state.raw<SessionInfo>();
   let insecure = $state(false);
   const device = $derived(session?.device);
   const admin = $derived(device?.scopes.includes('admin'));
+  const allowsAudio = $derived(!device?.profiles.length || device.profiles.includes('audio'));
   let failure = $state('');
   let notice = $state('');
   let leaving = $state(false);
@@ -51,13 +55,16 @@
     const profiles = info.device.profiles;
     if (!adminPage && profiles.length) {
       const url = new URL(location.href);
-      const current = url.searchParams.get('deck') === 'pc' ? 'pc' : 'studio';
+      const deck = url.searchParams.get('deck');
+      const current = deck === 'pc' || deck === 'audio' ? deck : 'studio';
       if (!profiles.includes(current)) {
         if (profiles.includes('pc')) url.searchParams.set('deck', 'pc');
+        else if (profiles.includes('audio')) url.searchParams.set('deck', 'audio');
         else url.searchParams.delete('deck');
         history.replaceState(history.state, '', url);
       }
     }
+    audioPage = new URLSearchParams(location.search).get('deck') === 'audio';
     if (resetTimer) schedule(240_000);
   }
 
@@ -219,7 +226,11 @@
 {:else if session.secured && !device}
   <Login passkeys={session.passkeys} signedIn={apply} />
 {:else if adminPage}
-  {#if admin && device}
+  {#if session.secured && admin && device && params.has('audio')}
+    {#key device.id}
+      <AudioPage {device} {exit} {renew} setup />
+    {/key}
+  {:else if admin && device}
     <Admin {session} {exit} />
   {:else}
     <main class="account centered">
@@ -234,11 +245,16 @@
       {#if device}{@render exit()}{/if}
     </main>
   {/if}
+{:else if session.secured && device && audioPage && allowsAudio}
+  {#key device.id}
+    <AudioPage {device} {exit} {renew} />
+  {/key}
 {:else}
   {#key location.search + (device?.id ?? '')}
     <App {check} secured={session.secured}>
       {#snippet account()}
         {#if session?.secured}
+          {#if allowsAudio}<a class="action" href="/?deck=audio">Soundboard</a>{/if}
           {#if admin}<a class="action" href="/?admin">Admin</a>{/if}
           {@render exit()}
         {/if}

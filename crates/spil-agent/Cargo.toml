@@ -20,6 +20,7 @@ spil-protocol.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 futures-util.workspace = true
+reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true

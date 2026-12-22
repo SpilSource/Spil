@@ -20,7 +20,39 @@ struct Server {
     client: Client,
 }
 
+mod audio;
+mod sources;
+
 const PASSWORD: &str = "correct horse battery staple";
+
+#[tokio::test]
+async fn private_credentials_cannot_be_vendored_inside_the_asset_repository() {
+    let root = tempfile::tempdir().unwrap();
+    let private = root.path().join("repo/private");
+    let security = std::sync::Arc::new(
+        spil_hub::HubSecurity::open(
+            &private,
+            "https://spil.test",
+            false,
+            None,
+            Some(spil_protocol::SecretString::new(PASSWORD)),
+        )
+        .await
+        .unwrap(),
+    );
+    let app = AppState::open(":memory:")
+        .await
+        .unwrap()
+        .with_security(security);
+    for path in [
+        root.path().join("repo"),
+        private.clone(),
+        private.join("repo"),
+    ] {
+        assert!(app.clone().with_assets(&path).is_err(), "accepted {path:?}");
+    }
+    assert!(app.with_assets(&root.path().join("other")).is_ok());
+}
 
 impl Server {
     async fn start(tls: bool) -> Self {
@@ -208,7 +240,9 @@ async fn certificate_pin_and_machine_are_required_and_revocation_ends_the_socket
     let identity = Some((cert.as_slice(), key.as_slice()));
     let hello = |name: &str| {
         Message::text(json!({"jsonrpc":"2.0","id":1,"method":"session.hello","params":{
-        "kind":name,"node_version":"test","protocol_version":1,"role":"agent","credential":{"type":"client_certificate"}
+        "kind":name,"node_version":"test","protocol_version":1,"role":"agent","credential":{"type":"client_certificate"},
+        "capabilities":{"actions":[{"id":"audio.play","title":"Play","params_schema":{},"side_effect":"local"}],
+            "state":[{"key":"audio_monitor","ty":{"type":"bool"}},{"key":"audio_mic","ty":{"type":"bool"}},{"key":"cache_bytes","ty":{"type":"number"}}]}
     }}).to_string())
     };
     let (mut wrong, _) = client_async(&url, open(identity).await).await.unwrap();
@@ -238,9 +272,207 @@ async fn certificate_pin_and_machine_are_required_and_revocation_ends_the_socket
             .unwrap()
             .contains("state.snapshot")
     );
+    agent
+        .send(Message::text(
+            json!({"jsonrpc":"2.0","id":1,"result":{
+                "stream":"desk","seq":0,"entries":{
+                    "audio_monitor":{"status":"known","value":true},
+                    "audio_mic":{"status":"known","value":false},
+                    "cache_bytes":{"status":"known","value":1234}
+                }
+            }})
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    agent.send(Message::Ping(vec![42].into())).await.unwrap();
+    assert!(matches!(agent.next().await, Some(Ok(Message::Pong(_)))));
     let devices: Vec<Value> = hub.get("devices", &admin).await.json().await.unwrap();
     let desk = devices.iter().find(|d| d["name"] == "desk").unwrap();
     assert_eq!(desk["version"], "test");
+    assert_eq!(desk["cache_bytes"], 1234);
+    assert_eq!(
+        hub.post("audio/test", &admin, json!({"route":"mic"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        503
+    );
+    let test = hub
+        .post("audio/test", &admin, json!({"route":"monitor"}))
+        .send();
+    let play = async {
+        let frame = tokio::time::timeout(Duration::from_secs(3), agent.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let request: Value = serde_json::from_slice(&frame.into_data()).unwrap();
+        assert_eq!(request["params"]["action"], "audio.play");
+        let params = &request["params"]["params"];
+        assert_eq!(params["route"], "monitor");
+        let hash = params["sound"]["asset"].as_str().unwrap();
+        assert!(hash.parse::<spil_protocol::AssetHash>().is_ok());
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut download = open(identity).await;
+        download.write_all(format!("GET /assets/sha256/{} HTTP/1.1\r\nHost: desk.local\r\nRange: bytes=0-3\r\nConnection: close\r\n\r\n",&hash[7..]).as_bytes()).await.unwrap();
+        let mut body = Vec::new();
+        download.read_to_end(&mut body).await.unwrap();
+        assert!(body.starts_with(b"HTTP/1.1 206") && body.ends_with(b"RIFF"));
+        let id = &request["id"];
+        agent
+            .send(Message::text(
+                json!({"jsonrpc":"2.0","id":id,"result":{"invocation":id}}).to_string(),
+            ))
+            .await
+            .unwrap();
+        for phase in ["accepted", "running", "done"] {
+            agent.send(Message::text(json!({"jsonrpc":"2.0","method":"action.lifecycle","params":{"invocation":id,"phase":{"type":phase}}}).to_string())).await.unwrap();
+        }
+    };
+    let (result, ()) = tokio::join!(test, play);
+    assert_eq!(result.unwrap().status(), 204);
+    let upload = hub
+        .client
+        .post(format!("{}/api/assets/sound", hub.origin))
+        .header("origin", &hub.origin)
+        .header("cookie", &admin)
+        .header("x-spil-csrf", "1")
+        .body(audio::wav())
+        .send()
+        .await
+        .unwrap();
+    let sound: String = upload.json().await.unwrap();
+    let pad = json!({"id":"bell","label":"Doorbell","sound":sound,"route":"monitor","monitor":0.5,"mic":0.25});
+    for (path, body) in [
+        ("audio/pad", pad),
+        (
+            "audio/settings",
+            json!({"monitor":0.25,"mic":0.5,"duck":true}),
+        ),
+    ] {
+        assert_eq!(
+            hub.post(path, &admin, body).send().await.unwrap().status(),
+            204
+        );
+    }
+    let manifest = || async {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut connection = open(identity).await;
+        connection
+            .write_all(
+                b"GET /api/agent/assets HTTP/1.1\r\nHost: desk.local\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let mut response = String::new();
+        connection.read_to_string(&mut response).await.unwrap();
+        response
+    };
+    assert!(manifest().await.contains(&sound));
+    assert_eq!(hub.get("agent/assets", &admin).await.status(), 401);
+    let play = hub.post("audio/play", &admin, json!({"id":"bell"})).send();
+    let inspect = async {
+        let frame = tokio::time::timeout(Duration::from_secs(3), agent.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let request: Value = serde_json::from_slice(&frame.into_data()).unwrap();
+        assert_eq!(
+            request["params"]["params"],
+            json!({
+                "sound":{"asset":sound},"route":"monitor","monitor":0.125,"mic":0.125,"duck":true
+            })
+        );
+        let id = &request["id"];
+        assert_eq!(
+            hub.post("audio/play", &admin, json!({"id":"bell"}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            409
+        );
+        agent
+            .send(Message::text(
+                json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"invalid"}})
+                    .to_string(),
+            ))
+            .await
+            .unwrap();
+    };
+    let (result, ()) = tokio::join!(play, inspect);
+    assert_eq!(result.unwrap().status(), 502);
+    // Resync simulates a dropped agent stream. Even the same machine and
+    // certificate must not silently resume playback when it reconnects.
+    let publish = |sequence: u8| {
+        let mut bytes = audio::wav();
+        bytes[44] = sequence;
+        hub.client
+            .post(format!("{}/api/audio/live/bell/{sequence}", hub.origin))
+            .header("origin", &hub.origin)
+            .header("cookie", &admin)
+            .header("x-spil-csrf", "1")
+            .body(bytes)
+            .send()
+    };
+    assert_eq!(publish(1).await.unwrap().status(), 204);
+    let play = hub.post("audio/play", &admin, json!({"id":"bell"})).send();
+    let listen = async {
+        for seq in 1..=2 {
+            let frame = tokio::time::timeout(Duration::from_secs(3), agent.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let request: Value = serde_json::from_slice(&frame.into_data()).unwrap();
+            let mut bytes = audio::wav();
+            bytes[44] = seq;
+            assert_eq!(
+                request["params"]["params"]["sound"]["asset"],
+                json!(spil_assets::hash(&bytes))
+            );
+            let id = &request["id"];
+            agent
+                .send(Message::text(
+                    json!({"jsonrpc":"2.0","id":id,"result":{"invocation":id}}).to_string(),
+                ))
+                .await
+                .unwrap();
+            for phase in ["accepted", "running", "done"] {
+                agent.send(Message::text(json!({"jsonrpc":"2.0","method":"action.lifecycle","params":{"invocation":id,"phase":{"type":phase}}}).to_string())).await.unwrap();
+            }
+            if seq == 1 {
+                assert_eq!(publish(2).await.unwrap().status(), 204);
+            }
+        }
+    };
+    let (result, ()) = tokio::join!(play, listen);
+    assert_eq!(result.unwrap().status(), 204);
+    agent.send(Message::text(json!({"jsonrpc":"2.0","method":"state.delta","params":{"stream":"desk","seq":3,"changes":{"cache_bytes":{"status":"known","value":555}}}}).to_string())).await.unwrap();
+    let resync: Value =
+        serde_json::from_slice(&agent.next().await.unwrap().unwrap().into_data()).unwrap();
+    assert_eq!(resync["method"], "state.snapshot");
+    agent
+        .send(Message::text(
+            json!({"jsonrpc":"2.0","id":resync["id"],"result":{
+                "stream":"desk","seq":3,"entries":{"audio_monitor":{"status":"known","value":true}}
+            }})
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    agent.send(Message::Ping(vec![42].into())).await.unwrap();
+    assert!(matches!(agent.next().await, Some(Ok(Message::Pong(_)))));
+    assert_eq!(publish(3).await.unwrap().status(), 204);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), agent.next())
+            .await
+            .is_err(),
+        "continued playing across a lost session"
+    );
     assert_eq!(
         hub.post("devices/revoke", &admin, json!({"id":desk["id"]}))
             .send()
@@ -256,6 +488,9 @@ async fn certificate_pin_and_machine_are_required_and_revocation_ends_the_socket
         Some(Ok(Message::Text(_)))
     ));
     assert!(client_async(&url, open(identity).await).await.is_err());
+    let response = manifest().await;
+    assert!(!response.contains(&sound));
+    assert!(response.starts_with("HTTP/1.1 401"));
 }
 
 #[tokio::test]

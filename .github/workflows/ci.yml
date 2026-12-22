@@ -21,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup show active-toolchain || rustup toolchain install
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev pkg-config
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -48,6 +49,8 @@ jobs:
           name: deck
           path: web/dist
       - run: rustup target add ${{ matrix.target }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev pkg-config
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
@@ -90,7 +93,7 @@ jobs:
           retention-days: 1
 
   browser:
-    name: Deck, TLS, pairing and passkeys
+    name: Deck, TLS, pairing, passkeys and audio
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -108,4 +111,5 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: sudo apt-get install -y libasound2-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev pkg-config
       - run: pnpm test:e2e

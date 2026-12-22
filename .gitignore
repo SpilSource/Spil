@@ -7,3 +7,4 @@ node_modules/
 /spil.db
 /spil.db-*
 /spil.private/
+/spil.d/

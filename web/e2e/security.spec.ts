@@ -2,7 +2,68 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { createServer } from 'node:net';
-import { expect, test } from '@playwright/test';
+import { expect, test as base } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import type {
+  AudioBoard,
+  DeviceInfo,
+  DeviceRevoke,
+  PairOptions,
+  PairWindow,
+  SessionInfo,
+  SoundPad,
+} from '../src/lib/gen';
+
+const password = 'test-only admin password';
+const icon =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle cx="6" cy="6" r="5"/></svg>';
+
+const test = base.extend<{ origin: string }>({
+  origin: async ({ browserName }, use) => {
+    if (browserName !== 'chromium') throw new Error('Tests require the Chromium DNS override');
+    const listener = createServer().listen(0, '127.0.0.1');
+    await once(listener, 'listening');
+    const address = listener.address();
+    if (!address || typeof address === 'string') throw new Error('No ephemeral port');
+    const port = String(address.port);
+    const origin = `https://spil.test:${port}`;
+    await new Promise<void>((done) => {
+      listener.close(() => {
+        done();
+      });
+    });
+    const cwd = await mkdtemp(resolve(tmpdir(), 'spil-https-'));
+    const hub = spawn(
+      resolve('../target/debug/spil-hub'),
+      [
+        '--bind',
+        `127.0.0.1:${port}`,
+        '--origin',
+        origin,
+        '--database',
+        ':memory:',
+        '--pc-members',
+        'desk',
+      ],
+      { cwd, env: { ...process.env, SPIL_ADMIN_PASSWORD: password } },
+    );
+    try {
+      await Promise.race([
+        once(hub.stdout, 'data'),
+        once(hub, 'exit').then(() => {
+          throw new Error('TLS hub failed to start');
+        }),
+      ]);
+      await writeFile(resolve(cwd, 'spil.d/assets/fixture.svg'), icon);
+      await use(origin);
+    } finally {
+      if (hub.kill()) await once(hub, 'exit');
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+});
 
 test.use({
   ignoreHTTPSErrors: true,
@@ -12,32 +73,10 @@ test.use({
 test('HTTPS admin, passkey, scoped QR pairing and live revocation', async ({
   page,
   browser,
-}, testInfo) => {
-  const listener = createServer().listen(0, '127.0.0.1');
-  await once(listener, 'listening');
-  const address = listener.address();
-  if (!address || typeof address === 'string') throw new Error('No ephemeral port');
-  const port = String(address.port);
-  const origin = `https://spil.test:${port}`;
-  const password = 'test-only admin password';
-  await new Promise<void>((done) => {
-    listener.close(() => {
-      done();
-    });
-  });
-  const hub = spawn(
-    resolve('../target/debug/spil-hub'),
-    ['--bind', `127.0.0.1:${port}`, '--origin', origin, '--database', ':memory:'],
-    { cwd: testInfo.outputPath('.'), env: { ...process.env, SPIL_ADMIN_PASSWORD: password } },
-  );
+  origin,
+}) => {
   const remote = await browser.newContext({ ignoreHTTPSErrors: true, hasTouch: true });
   try {
-    await Promise.race([
-      once(hub.stdout, 'data'),
-      once(hub, 'exit').then(() => {
-        throw new Error('TLS hub failed to start');
-      }),
-    ]);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('WebAuthn.enable');
     await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -78,7 +117,238 @@ test('HTTPS admin, passkey, scoped QR pairing and live revocation', async ({
     await tablet.reload();
     await expect(tablet.getByLabel('Password')).toBeVisible();
   } finally {
-    hub.kill();
     await remote.close();
+  }
+});
+
+test('admin reviews and resolves a vendored icon without a third-party browser request', async ({
+  page,
+  origin,
+}) => {
+  const external: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).origin !== origin) external.push(request.url());
+  });
+  await page.goto(`${origin}/?admin`);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByText('Asset sources', { exact: true }).click();
+  await page.getByLabel('Path or HTTPS URL').fill('assets/fixture.svg');
+  await page.getByLabel('Asset kind').selectOption('icon');
+  await page.getByRole('button', { name: 'Plan offline' }).click();
+  await page.getByRole('button', { name: 'Resolve', exact: true }).click();
+  const hash = createHash('sha256').update(icon).digest('hex');
+  await expect(page.getByText(`sha256:${hash}`, { exact: true }).first()).toBeVisible();
+  await expect
+    .poll(() =>
+      page
+        .locator(`img[src="/assets/sha256/${hash}/128.png"]`)
+        .first()
+        .evaluate((el: HTMLImageElement) => el.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  expect(external).toEqual([]);
+});
+
+function chime() {
+  const wav = Buffer.alloc(1644);
+  wav.write('RIFF');
+  wav.write('WAVEfmt ', 8);
+  wav.write('data', 36);
+  for (const [pos, n] of [
+    [4, 1636],
+    [16, 16],
+    [24, 8000],
+    [28, 16000],
+    [40, 1600],
+  ] as const)
+    wav.writeUInt32LE(n, pos);
+  for (const [pos, n] of [
+    [20, 1],
+    [22, 1],
+    [32, 2],
+    [34, 16],
+  ] as const)
+    wav.writeUInt16LE(n, pos);
+  return wav;
+}
+
+test('tablet sets up a pad, plays it locally and follows live segments over HTTPS', async ({
+  page,
+  origin,
+}) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto(`${origin}/?admin`);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pair device' })).toBeVisible();
+  const wav = chime();
+  const hash = createHash('sha256').update(wav).digest('hex');
+  await page.getByRole('link', { name: 'Audio setup' }).click();
+  await page.getByRole('button', { name: 'Add pad' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Pad ID').fill('doorbell');
+  await dialog.getByLabel('Label', { exact: true }).fill('Doorbell');
+  await dialog
+    .getByLabel('Sound file')
+    .setInputFiles({ name: 'bell.wav', mimeType: 'audio/wav', buffer: wav });
+  await dialog.getByLabel('Icon file').setInputFiles({
+    name: 'bell.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(icon),
+  });
+  await dialog.getByRole('button', { name: 'Save pad' }).click();
+  await expect(page.getByRole('button', { name: 'Edit Doorbell' })).toBeVisible();
+  await page.getByRole('link', { name: 'Soundboard' }).click();
+  await expect(page.getByRole('button', { name: 'Play Doorbell', exact: true })).toBeDisabled();
+  await expect
+    .poll(() =>
+      page
+        .locator('img[src$="/128.png"]')
+        .first()
+        .evaluate((el: HTMLImageElement) => el.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  const sound = page.locator(`audio[src="/assets/sha256/${hash}"]`);
+  await expect(sound).toHaveJSProperty('duration', 0.1);
+  await sound.evaluate((player: HTMLAudioElement) => {
+    player.addEventListener(
+      'playing',
+      () => {
+        player.dataset.played = player.currentSrc;
+      },
+      { once: true },
+    );
+  });
+  await page.getByRole('button', { name: 'Play Doorbell here' }).click();
+  await expect(sound).toHaveAttribute('data-played', `${origin}/assets/sha256/${hash}`);
+  await page.reload();
+  await expect(page.getByText('Doorbell', { exact: true }).first()).toBeVisible();
+  for (const sequence of [1, 2]) {
+    wav[44] = sequence;
+    const response = await page.evaluate(
+      async ({ sequence, bytes }) =>
+        (
+          await fetch(`/api/audio/live/doorbell/${String(sequence)}`, {
+            method: 'POST',
+            headers: { 'X-Spil-CSRF': '1' },
+            body: new Uint8Array(bytes),
+          })
+        ).status,
+      { sequence, bytes: [...wav] },
+    );
+    expect(response).toBe(204);
+  }
+  const last = createHash('sha256').update(wav).digest('hex');
+  const received = page.waitForResponse(`${origin}/assets/sha256/${last}`);
+  await page.getByRole('button', { name: /listen.*live/i }).click();
+  expect((await received).headers()['cache-control']).toBe('no-store');
+  expect(
+    await page.evaluate(
+      async () =>
+        (
+          await fetch('/api/audio/live/doorbell/stop', {
+            method: 'POST',
+            headers: { 'X-Spil-CSRF': '1' },
+          })
+        ).status,
+    ),
+  ).toBe(204);
+});
+
+test('paired PC prefetches a verified sound and loses access on revocation', async ({
+  page,
+  origin,
+}) => {
+  await page.goto(`${origin}/?admin`);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pair device' })).toBeVisible();
+  const { fingerprint, pin } = await page.evaluate(
+    async (bytes) => {
+      const post = async (path: string, body: PairOptions | SoundPad) => {
+        const response = await fetch(path, {
+          method: 'POST',
+          headers: { 'X-Spil-CSRF': '1', 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!response.ok) throw new Error(path);
+        return response;
+      };
+      const { fingerprint } = (await (await fetch('/api/session')).json()) as SessionInfo;
+      const uploaded = await fetch('/api/assets/sound', {
+        method: 'POST',
+        headers: { 'X-Spil-CSRF': '1' },
+        body: new Uint8Array(bytes),
+      });
+      const sound = (await uploaded.json()) as SoundPad['sound'];
+      await post('/api/audio/pad', {
+        id: 'bell',
+        label: 'Bell',
+        sound,
+        route: 'monitor',
+        icon: null,
+        monitor: 1,
+        mic: 0,
+      });
+      const { pin } = (await (
+        await post('/api/pair/open', { name: 'desk', scopes: ['agent'], profiles: [], buttons: [] })
+      ).json()) as PairWindow;
+      return { fingerprint, pin };
+    },
+    [...chime()],
+  );
+  if (!pin) throw new Error('Missing pairing PIN');
+  const data = await mkdtemp(resolve(tmpdir(), 'spil-pc-'));
+  const args = ['--machine', 'desk', '--data-dir', data];
+  const agent = resolve('../target/debug/spil-agent');
+  try {
+    const pair = spawn(agent, [
+      'pair',
+      ...args,
+      '--hub',
+      `127.0.0.1:${new URL(origin).port}`,
+      '--fingerprint',
+      fingerprint,
+    ]);
+    pair.stdin.end(`${pin}\n`);
+    expect((await once(pair, 'exit'))[0]).toBe(0);
+    const pc = spawn(agent, ['run', ...args, '--paired']);
+    try {
+      const readDevice = () =>
+        page.evaluate(async () => {
+          const devices = (await (await fetch('/api/devices')).json()) as DeviceInfo[];
+          return devices.find((device) => device.name === 'desk');
+        });
+      await expect
+        .poll(async () => (await readDevice())?.cache_bytes, { timeout: 15000 })
+        .toBe(24044 + chime().length);
+      const device = await readDevice();
+      if (!device) throw new Error('Missing enrolled PC');
+      const machine = () =>
+        page.evaluate(
+          async () => ((await (await fetch('/api/audio')).json()) as AudioBoard).machine,
+        );
+      expect(await machine()).toBe('desk');
+      expect(
+        await page.evaluate(
+          async (input: DeviceRevoke) =>
+            (
+              await fetch('/api/devices/revoke', {
+                method: 'POST',
+                headers: { 'X-Spil-CSRF': '1', 'Content-Type': 'application/json' },
+                body: JSON.stringify(input),
+              })
+            ).status,
+          { id: device.id },
+        ),
+      ).toBe(204);
+      await expect.poll(machine).toBeNull();
+      expect((await readDevice())?.revoked).toBe(true);
+    } finally {
+      if (pc.kill()) await once(pc, 'exit');
+    }
+  } finally {
+    await rm(data, { recursive: true, force: true });
   }
 });

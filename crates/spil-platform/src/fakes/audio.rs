@@ -11,10 +11,19 @@ pub struct PlayedSound {
     pub stopped: bool,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoutedSound {
+    pub bytes: Vec<u8>,
+    pub monitor: f32,
+    pub mic: f32,
+    pub duck: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct FakeAudioOut {
     devices: Arc<Vec<AudioDevice>>,
     played: Arc<Mutex<Vec<PlayedSound>>>,
+    routed: Arc<Mutex<Vec<RoutedSound>>>,
 }
 
 impl FakeAudioOut {
@@ -23,6 +32,7 @@ impl FakeAudioOut {
         Self {
             devices: Arc::new(devices),
             played: Arc::default(),
+            routed: Arc::default(),
         }
     }
 
@@ -30,15 +40,27 @@ impl FakeAudioOut {
     pub fn played(&self) -> Vec<PlayedSound> {
         locked(&self.played).clone()
     }
+
+    #[must_use]
+    pub fn routed(&self) -> Vec<RoutedSound> {
+        locked(&self.routed).clone()
+    }
 }
 
 impl Default for FakeAudioOut {
     fn default() -> Self {
-        Self::with_devices(vec![AudioDevice {
-            id: AudioDeviceId("default".into()),
-            name: "Default output".into(),
-            is_default: true,
-        }])
+        Self::with_devices(vec![
+            AudioDevice {
+                id: AudioDeviceId("default".into()),
+                name: "Default output".into(),
+                is_default: true,
+            },
+            AudioDevice {
+                id: AudioDeviceId("mic".into()),
+                name: "Virtual microphone".into(),
+                is_default: false,
+            },
+        ])
     }
 }
 
@@ -58,6 +80,38 @@ impl Playback for FakePlayback {
 }
 
 impl AudioOut for FakeAudioOut {
+    fn routes(&self) -> Result<(bool, bool), PlatformError> {
+        Ok((
+            self.devices.iter().any(|d| d.is_default),
+            self.devices.iter().any(|d| d.id.0 == "mic"),
+        ))
+    }
+
+    fn play_sound(
+        &self,
+        bytes: &[u8],
+        monitor: f32,
+        mic: f32,
+        duck: bool,
+    ) -> Result<(), PlatformError> {
+        if ![monitor, mic].iter().all(|gain| (0.0..=1.0).contains(gain)) {
+            return Err(PlatformError::InvalidArgument("invalid gain".into()));
+        }
+        let routes = self.routes()?;
+        if (monitor > 0. && !routes.0) || (mic > 0. && !routes.1) {
+            return Err(PlatformError::Unavailable("missing audio route".into()));
+        }
+        if monitor > 0. || mic > 0. {
+            locked(&self.routed).push(RoutedSound {
+                bytes: bytes.to_vec(),
+                monitor,
+                mic,
+                duck,
+            });
+        }
+        Ok(())
+    }
+
     fn list_devices(&self) -> Result<Vec<AudioDevice>, PlatformError> {
         Ok(self.devices.as_ref().clone())
     }
@@ -104,6 +158,35 @@ mod tests {
             is_default: true,
         }]);
         assert_eq!(audio.list_devices().unwrap()[0].name, "HDMI");
+    }
+
+    #[test]
+    fn records_routed_bytes_and_independent_gains() {
+        let audio = FakeAudioOut::default();
+        assert_eq!(audio.routes().ok(), Some((true, true)));
+        assert!(audio.play_sound(b"chime", 0.25, 0.75, true).is_ok());
+        assert_eq!(
+            audio.routed(),
+            [RoutedSound {
+                bytes: b"chime".to_vec(),
+                monitor: 0.25,
+                mic: 0.75,
+                duck: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn missing_mic_only_rejects_enabled_mic_route() {
+        let audio = FakeAudioOut::with_devices(vec![AudioDevice {
+            id: device("default"),
+            name: "Headphones".into(),
+            is_default: true,
+        }]);
+        assert_eq!(audio.routes().ok(), Some((true, false)));
+        assert!(audio.play_sound(b"a", 1., 1., false).is_err());
+        assert!(audio.play_sound(b"a", 1., 0., false).is_ok());
+        assert_eq!(audio.routed().len(), 1);
     }
 
     #[test]

@@ -148,6 +148,83 @@ async fn receive<T: DeserializeOwned>(socket: &mut Socket) -> T {
     serde_json::from_str(frame.to_text().unwrap()).unwrap()
 }
 
+async fn asset_request(
+    listener: &TcpListener,
+    acceptor: &TlsAcceptor,
+    cert: &[u8],
+) -> (Tls, String) {
+    let connected = timeout(Duration::from_secs(3), listener.accept()).await;
+    assert!(connected.is_ok(), "missing paired asset prefetch");
+    let mut tls = acceptor
+        .accept(connected.unwrap().unwrap().0)
+        .await
+        .unwrap();
+    assert_eq!(
+        tls.get_ref().1.peer_certificates().unwrap()[0].as_ref(),
+        cert
+    );
+    let mut request = Vec::new();
+    while !request.ends_with(b"\r\n\r\n") {
+        request.push(tls.read_u8().await.unwrap());
+    }
+    let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
+    let address = listener.local_addr().unwrap();
+    assert!(request.contains(&format!("\r\nhost: {address}\r\n")));
+    (tls, request)
+}
+
+async fn prefetch(
+    listener: &TcpListener,
+    acceptor: &TlsAcceptor,
+    cert: &[u8],
+    socket: &mut Socket,
+) {
+    // Prefetch is independent of audio output support, including on the macOS stub.
+    let mut sounds =
+        [vec![1; 24_044], vec![2; 1_644]].map(|data| (spil_pki::fingerprint(&data), data));
+    let hashes = sounds.each_ref().map(|(hex, _)| format!("sha256:{hex}"));
+    let body = serde_json::to_string(&hashes).unwrap();
+    let (mut tls, request) = asset_request(listener, acceptor, cert).await;
+    assert!(request.starts_with("get /api/agent/assets http/1.1\r\n"));
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    tls.write_all(reply.as_bytes()).await.unwrap();
+    tls.shutdown().await.unwrap();
+    for _ in 0..sounds.len() {
+        let (mut tls, request) = asset_request(listener, acceptor, cert).await;
+        assert!(request.contains("\r\nrange: bytes=0-"));
+        let (hex, bytes) = sounds
+            .iter_mut()
+            .find(|(hex, _)| request.starts_with(&format!("get /assets/sha256/{hex} http/1.1\r\n")))
+            .unwrap();
+        assert!(!bytes.is_empty(), "duplicate prefetch: {hex}");
+        let len = bytes.len();
+        let head = format!(
+            "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Length: {len}\r\nContent-Range: bytes 0-{}/{len}\r\n\r\n",
+            len - 1
+        );
+        tls.write_all(head.as_bytes()).await.unwrap();
+        tls.write_all(bytes).await.unwrap();
+        tls.shutdown().await.unwrap();
+        bytes.clear();
+    }
+    let reported = timeout(Duration::from_secs(3), async {
+        loop {
+            let delta = receive::<Value>(socket).await;
+            if delta["params"]["changes"]["cache_bytes"]["value"] == 25_688 {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(
+        reported.is_ok(),
+        "missing combined tone and pad cache statistic"
+    );
+}
+
 #[tokio::test]
 async fn pair_then_reconnect_uses_the_granted_certificate_and_pinned_hub() {
     let data = tempfile::tempdir().unwrap();
@@ -225,6 +302,7 @@ async fn pair_then_reconnect_uses_the_granted_certificate_and_pinned_hub() {
             receive::<Value>(&mut socket).await["result"]["stream"],
             "desk"
         );
+        prefetch(&listener, &acceptor, &cert, &mut socket).await;
         agent.kill().await.unwrap();
     })
     .await

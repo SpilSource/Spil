@@ -10,7 +10,7 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
-use windows::core::{Error, Interface};
+use windows::core::{Error, HSTRING, Interface};
 
 use crate::{mixer, process};
 
@@ -79,8 +79,15 @@ fn audio_error(error: Error) -> PlatformError {
     PlatformError::Unavailable(format!("Core Audio: {error}"))
 }
 
-#[allow(unsafe_code)]
 fn with_device<T: Interface, R>(
+    perform: impl FnOnce(&T) -> Result<R, PlatformError>,
+) -> Result<R, PlatformError> {
+    with_endpoint(None, perform)
+}
+
+#[allow(unsafe_code)]
+fn with_endpoint<T: Interface, R>(
+    output: Option<&str>,
     perform: impl FnOnce(&T) -> Result<R, PlatformError>,
 ) -> Result<R, PlatformError> {
     struct Apartment;
@@ -107,9 +114,11 @@ fn with_device<T: Interface, R>(
     let interface = unsafe {
         let devices: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(audio_error)?;
-        let device = devices
-            .GetDefaultAudioEndpoint(eRender, eMultimedia)
-            .map_err(audio_error)?;
+        let device = match output {
+            Some(id) => devices.GetDevice(&HSTRING::from(id)),
+            None => devices.GetDefaultAudioEndpoint(eRender, eMultimedia),
+        }
+        .map_err(audio_error)?;
         device
             .Activate::<T>(CLSCTX_ALL, None)
             .map_err(audio_error)?
@@ -117,13 +126,21 @@ fn with_device<T: Interface, R>(
     perform(&interface)
 }
 
-#[allow(unsafe_code)]
 fn with_sessions(
     app: &str,
     update: impl Fn(&ISimpleAudioVolume) -> Result<(), PlatformError>,
 ) -> Result<(), PlatformError> {
+    on_sessions(None, app, |volumes| volumes.iter().try_for_each(update))
+}
+
+#[allow(unsafe_code)]
+fn on_sessions(
+    output: Option<&str>,
+    app: &str,
+    perform: impl FnOnce(&[ISimpleAudioVolume]) -> Result<(), PlatformError>,
+) -> Result<(), PlatformError> {
     let name = mixer::app_name(app)?;
-    with_device(|manager: &IAudioSessionManager2| {
+    with_endpoint(output, |manager: &IAudioSessionManager2| {
         // SAFETY: The enumerator stays in the manager's apartment and indices
         // are bounded by its snapshot count.
         let sessions = unsafe { manager.GetSessionEnumerator() }.map_err(audio_error)?;
@@ -134,11 +151,50 @@ fn with_sessions(
             let session = unsafe { sessions.GetSession(index) }.ok()?;
             Some((session_process(&session)?, session))
         });
+        let mut volumes = Vec::new();
         mixer::update_sessions(&name, identified, |session| {
-            let volume = session.cast::<ISimpleAudioVolume>().map_err(audio_error)?;
-            update(&volume)
-        })
+            volumes.push(session.cast::<ISimpleAudioVolume>().map_err(audio_error)?);
+            Ok(())
+        })?;
+        perform(&volumes)
     })
+}
+
+impl spil_audio::Voice for CoreAudio {
+    #[allow(unsafe_code)]
+    fn duck(
+        &self,
+        output: &str,
+        play: &mut dyn FnMut() -> Result<(), PlatformError>,
+    ) -> Result<(), PlatformError> {
+        let app = std::env::var("SPIL_VOICE_APP").map_err(|_| {
+            PlatformError::Unavailable(
+                "set SPIL_VOICE_APP to the local voice bridge executable".into(),
+            )
+        })?;
+        // Scope changes to the bridge's playback session on CABLE Input.
+        // Never change a capture endpoint or the default playback volume.
+        on_sessions(Some(output), &app, |volumes| {
+            let [volume] = volumes else {
+                return Err(PlatformError::Unavailable(
+                    "ambiguous voice bridge session".into(),
+                ));
+            };
+            // SAFETY: on_sessions retains the COM apartment and session until
+            // restoration. Scalars are normalized, event context is optional.
+            unsafe {
+                spil_audio::ducked(
+                    || volume.GetMasterVolume().map_err(audio_error),
+                    |level| {
+                        volume
+                            .SetMasterVolume(level, ptr::null())
+                            .map_err(audio_error)
+                    },
+                    play,
+                )
+            }
+        })
+    }
 }
 
 #[allow(unsafe_code)]

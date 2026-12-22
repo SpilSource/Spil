@@ -230,7 +230,8 @@ impl Session<'_> {
             };
             match key.as_str() {
                 "volume" => v.as_f64().is_some_and(|n| (0.0..=1.0).contains(&n)),
-                "muted" => v.is_boolean(),
+                "muted" | "audio_monitor" | "audio_mic" => v.is_boolean(),
+                "cache_bytes" => v.as_u64().is_some_and(|n| n <= MAX_SEQUENCE),
                 "focused_app" => v.is_null() || v.as_str().is_some_and(|s| s.len() <= 1024),
                 "os" => v.as_str().is_some_and(|s| s.len() <= 64),
                 _ => false,
@@ -265,7 +266,8 @@ impl Session<'_> {
                     let id = command.invocation.to_string();
                     let request = methods::request::<ActionInvokeMethod>(RequestId::String(id.clone()),&command).ok()?;
                     send(socket,Message::Request(request)).await?;
-                    self.inflight = Some(Inflight { id, deadline:Instant::now()+ACTION, acknowledged:false, phase:None });
+                    let limit=if command.action=="audio.play" {Duration::from_secs(100)} else {ACTION};
+                    self.inflight = Some(Inflight { id, deadline:Instant::now()+limit, acknowledged:false, phase:None });
                 }
             }
         }

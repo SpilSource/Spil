@@ -1,0 +1,18 @@
+[package]
+name = "spil-audio"
+description = "Local dual-route soundboard playback for Spil agents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+cpal.workspace = true
+spil-media.workspace = true
+spil-platform.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { workspace = true, features = ["pipewire"] }
+
+[lints]
+workspace = true
