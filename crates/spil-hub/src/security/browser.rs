@@ -77,6 +77,23 @@ impl HubSecurity {
         }
         Ok(device.id)
     }
+
+    pub(crate) async fn editor(&self, headers: &HeaderMap) -> HttpResult<String> {
+        let device = self.browser(headers).await?.device;
+        if !device.can_edit() {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(device.id)
+    }
+}
+
+impl DeviceInfo {
+    pub(crate) fn can_edit(&self) -> bool {
+        self.scopes.contains(&Scope::Admin)
+            || (self.scopes.contains(&Scope::SurfaceEdit)
+                && self.profiles.is_empty()
+                && self.buttons.is_empty())
+    }
 }
 
 impl AppState {

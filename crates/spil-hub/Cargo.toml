@@ -22,6 +22,7 @@ cap-fs-ext.workspace = true
 clap = { workspace = true, features = ["env"] }
 getrandom.workspace = true
 hyper-util.workspace = true
+notify.workspace = true
 qrcode.workspace = true
 rovo.workspace = true
 rust-embed = { workspace = true, optional = true }
@@ -29,6 +30,7 @@ serde.workspace = true
 serde_json.workspace = true
 serde-saphyr.workspace = true
 spil-assets.workspace = true
+spil-config.workspace = true
 spil-fetch.workspace = true
 spil-media = { workspace = true, features = ["visual"] }
 spil-auth.workspace = true

@@ -30,6 +30,7 @@ pub struct AppState {
     pub(crate) pc: Option<Arc<Pc>>,
     pub(crate) security: Option<Arc<crate::HubSecurity>>,
     pub(crate) audio: Option<Arc<crate::audio::Audio>>,
+    pub(crate) config: Option<Arc<crate::config::Editor>>,
     pub(crate) store: Arc<Store>,
     commands: mpsc::Sender<Command>,
 }
@@ -48,6 +49,7 @@ pub(crate) struct Event {
 enum Command {
     Subscribe(oneshot::Sender<Subscription>),
     Press(usize),
+    Test(usize, oneshot::Sender<bool>),
 }
 
 impl AppState {
@@ -69,6 +71,7 @@ impl AppState {
             pc: None,
             security: None,
             audio: None,
+            config: None,
             store: store.clone(),
             commands,
         };
@@ -93,6 +96,15 @@ impl AppState {
     pub(crate) async fn press(&self, index: usize) -> bool {
         self.commands.send(Command::Press(index)).await.is_ok()
     }
+
+    pub(crate) async fn toggle(&self, index: usize) -> bool {
+        let (reply, result) = oneshot::channel();
+        self.commands
+            .send(Command::Test(index, reply))
+            .await
+            .is_ok()
+            && result.await.unwrap_or(false)
+    }
 }
 
 // A single writer orders concurrent presses and creates each snapshot and delta
@@ -116,7 +128,12 @@ impl Runtime {
                         events: self.events.subscribe(),
                     });
                 }
-                Command::Press(index) => self.invoke(index).await,
+                Command::Press(index) => {
+                    self.invoke(index).await;
+                }
+                Command::Test(index, reply) => {
+                    let _ = reply.send(self.invoke(index).await);
+                }
             }
         }
     }
@@ -129,11 +146,11 @@ impl Runtime {
         }));
     }
 
-    async fn invoke(&mut self, index: usize) {
+    async fn invoke(&mut self, index: usize) -> bool {
         self.counter += 1;
         let id = format!("{:016x}-{}", self.epoch, self.counter);
         let Some(action) = self.deck.action(index, id.into()) else {
-            return;
+            return false;
         };
         self.publish(index, event(&action, ActionPhase::Accepted), None);
         self.publish(index, event(&action, ActionPhase::Running), None);
@@ -165,6 +182,7 @@ impl Runtime {
                 None,
             ),
         };
+        let done = phase == ActionPhase::Done;
         let terminal = event(&action, phase);
         // A failed commit must never appear as a successful toggle on any surface.
         if let Err(error) = self.store.save(&action, &terminal, &candidate).await {
@@ -173,10 +191,11 @@ impl Runtime {
                 reason: "could not save action".into(),
             };
             self.publish(index, event(&action, failed), None);
-            return;
+            return false;
         }
         self.snapshot = candidate;
         self.publish(index, terminal, delta);
+        done
     }
 }
 

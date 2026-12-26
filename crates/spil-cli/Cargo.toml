@@ -20,6 +20,8 @@ serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true
 spil-assets.workspace = true
+spil-config.workspace = true
+spil-config-files.workspace = true
 spil-fetch.workspace = true
 spil-media = { workspace = true, features = ["visual"] }
 spil-model.workspace = true

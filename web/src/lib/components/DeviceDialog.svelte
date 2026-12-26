@@ -168,6 +168,13 @@
               <label><input type="checkbox" checked disabled />Press buttons</label>
               <label><input type="checkbox" bind:checked={editing} />Allow editing</label>
             </div>
+            {#if editing}
+              <p>
+                {profiles.length || buttons.length
+                  ? 'Profile or button restrictions disable the full deck editor.'
+                  : 'This browser can edit, test and undo changes to the whole deck.'}
+              </p>
+            {/if}
           </fieldset>
           <fieldset>
             <legend>Profiles</legend>

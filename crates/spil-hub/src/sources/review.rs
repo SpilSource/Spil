@@ -145,6 +145,11 @@ async fn review(
         let _permit = permit;
         let private = hub.security()?.dir();
         let audio = hub.audio()?;
+        let _publication = if matches!(mode, Mode::Apply | Mode::Refresh) {
+            Some(spil_config::acquire(&audio.root).map_err(|_| StatusCode::CONFLICT)?)
+        } else {
+            None
+        };
         let key = source_key(&audio.store, input.source)?;
         let mut requests = config::consumers(&audio.root, &key)?;
         // A preview describes the proposed bytes only. Authored pins also

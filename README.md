@@ -1,7 +1,7 @@
 # Spil
 
-Spil is a self-hosted control deck for browsers and PCs. **Milestone 4** adds
-a [routed soundboard and asset library](docs/soundboard.md). The default is
+Spil is a self-hosted control deck for browsers and PCs. **Milestone 5** adds
+a [tablet editor](docs/editor.md) and [Git-backed YAML configuration](docs/config-cli.md). The default is
 a working Studio demo: 12 touch controls backed by a mock connector. Open two
 tabs and press **Microphone** in one to see both change. The demo simulates
 equipment; it doesn't access your real microphone, camera, or apps.
@@ -36,6 +36,9 @@ On the secured hub, open `/?admin` to test the monitor and virtual microphone
 separately. Open `/?deck=audio` to use the [soundboard](docs/soundboard.md).
 Review paths and approve HTTPS hosts in [Asset sources](docs/asset-admin.md)
 or use the [asset CLI](docs/assets-cli.md) on the hub.
+Choose **Deck editor** to create reusable controls, preview a page and review
+the diff. **Test saved button** runs its configured actions. **Undo** restores
+the previous configuration in a new commit.
 
 Open [the health endpoint](http://127.0.0.1:7420/api/health) to see
 `"status": "ok"` and the hub and protocol versions. The hub also serves its

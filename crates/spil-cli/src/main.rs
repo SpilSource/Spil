@@ -1,5 +1,6 @@
 mod assets;
 mod cli;
+mod config;
 mod hub;
 
 use anyhow::Result;
@@ -11,6 +12,7 @@ use cli::{Cli, Command};
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Command::Config(command) => config::run(command, &cli.config_dir, &cli.security_dir)?,
         Command::Assets(command) => {
             assets::run(command, &cli.config_dir, &cli.security_dir).await?
         }

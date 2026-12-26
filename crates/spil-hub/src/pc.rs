@@ -48,6 +48,7 @@ impl Pc {
 #[derive(Debug)]
 struct Peer {
     actions: Vec<String>,
+    catalog: spil_protocol::Capabilities,
     entries: Option<Entries>,
     send: mpsc::Sender<ActionInvoke>,
 }
@@ -219,6 +220,17 @@ impl Registry {
 }
 
 impl Pc {
+    pub(crate) async fn selected(&self) -> (Arc<StateSnapshot>, u64) {
+        let registry = self.registry.lock().await;
+        (registry.snapshot.clone(), registry.selection)
+    }
+
+    pub(crate) async fn catalog(&self) -> Option<spil_protocol::Capabilities> {
+        let registry = self.registry.lock().await;
+        let name = bindings::known(&registry.snapshot, "machine")?.as_str()?;
+        Some(registry.peers.get(name)?.catalog.clone())
+    }
+
     pub(crate) async fn subscribe(&self) -> Subscription {
         let registry = self.registry.lock().await;
         Subscription {

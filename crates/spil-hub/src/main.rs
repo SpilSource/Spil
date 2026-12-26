@@ -53,7 +53,8 @@ async fn main() -> Result<()> {
         );
         state = state
             .with_security(s.clone())
-            .with_assets(&args.config_dir)?;
+            .with_assets(&args.config_dir)?
+            .with_config(&args.config_dir, &args.security_dir)?;
         state.start_asset_scrub();
         Some(s)
     } else {

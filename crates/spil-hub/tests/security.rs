@@ -21,6 +21,7 @@ struct Server {
 }
 
 mod audio;
+mod config;
 mod sources;
 
 const PASSWORD: &str = "correct horse battery staple";

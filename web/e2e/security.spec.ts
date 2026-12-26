@@ -70,6 +70,43 @@ test.use({
   launchOptions: { args: ['--host-resolver-rules=MAP spil.test 127.0.0.1', '--no-proxy-server'] },
 });
 
+test('tablet reviews, runs and undoes a reusable Studio control', async ({ page, origin }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await page.goto(`${origin}/?admin`);
+  await page.getByLabel('Password').fill(password);
+  await click('Sign in');
+  await page.getByRole('link', { name: 'Deck editor' }).click();
+  await click('Add page');
+  await page.getByLabel('Page ID').fill('main');
+  await click('Create page');
+  await click('Add button');
+  await page.getByLabel('Button ID').fill('desk');
+  await click('Create button');
+  await page.getByLabel('Button label').fill('Desk light');
+  await click('Add step');
+  await page.getByRole('combobox', { name: 'Key', exact: true }).selectOption('lamp');
+  const region = page.getByRole('region', { name: 'Active when' });
+  await region.getByRole('button', { name: 'Add condition' }).click();
+  await region.getByLabel('State key').selectOption('mock.lamp');
+  await click('Row 1, column 2: empty');
+  await click('Preview');
+  await expect(page.getByRole('region', { name: 'Page preview' })).toContainText('Desk light');
+  await click('Edit');
+  await click('Plan changes');
+  await expect(page.getByRole('dialog')).toContainText('mock.lamp');
+  await page.getByLabel('Commit message').fill('Add a light on the main page');
+  await click('Apply changes');
+  await expect(page.getByText('Changes applied.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Button label')).toHaveValue('Desk light');
+  await click('Test saved button');
+  await expect(page.getByText('Test sent for desk.')).toBeVisible();
+  await click('Undo');
+  await expect(page.getByText('Last change undone.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select desk' })).toHaveCount(0);
+});
+
 test('HTTPS admin, passkey, scoped QR pairing and live revocation', async ({
   page,
   browser,

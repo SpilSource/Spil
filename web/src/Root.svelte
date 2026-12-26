@@ -14,6 +14,7 @@
   import Login from '$lib/components/Login.svelte';
   import Admin from '$lib/components/Admin.svelte';
   import AudioPage from '$lib/components/audio/AudioPage.svelte';
+  import Editor from '$lib/components/editor/Editor.svelte';
   import App from './App.svelte';
   import '$lib/styles/account.css';
 
@@ -24,7 +25,13 @@
   let session = $state.raw<SessionInfo>();
   let insecure = $state(false);
   const device = $derived(session?.device);
-  const admin = $derived(device?.scopes.includes('admin'));
+  const admin = $derived(device?.scopes.includes('admin') ?? false);
+  const canEdit = $derived(
+    admin ||
+      (device?.scopes.includes('surface:edit') &&
+        !device.profiles.length &&
+        !device.buttons.length),
+  );
   const allowsAudio = $derived(!device?.profiles.length || device.profiles.includes('audio'));
   let failure = $state('');
   let notice = $state('');
@@ -226,7 +233,11 @@
 {:else if session.secured && !device}
   <Login passkeys={session.passkeys} signedIn={apply} />
 {:else if adminPage}
-  {#if session.secured && admin && device && params.has('audio')}
+  {#if session.secured && canEdit && device && params.has('editor')}
+    {#key device.id}
+      <Editor {exit} {admin} />
+    {/key}
+  {:else if session.secured && admin && device && params.has('audio')}
     {#key device.id}
       <AudioPage {device} {exit} {renew} setup />
     {/key}
@@ -255,6 +266,7 @@
       {#snippet account()}
         {#if session?.secured}
           {#if allowsAudio}<a class="action" href="/?deck=audio">Soundboard</a>{/if}
+          {#if canEdit}<a class="action" href="/?admin&editor">Deck editor</a>{/if}
           {#if admin}<a class="action" href="/?admin">Admin</a>{/if}
           {@render exit()}
         {/if}

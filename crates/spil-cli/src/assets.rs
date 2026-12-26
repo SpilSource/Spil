@@ -84,6 +84,13 @@ async fn open_audit(root: &Path, private: &Path) -> Result<Audit> {
 
 pub(crate) async fn run(command: Command, root: &Path, private: &Path) -> Result<()> {
     let store = Store::open(root)?;
+    let _writer = match &command {
+        Command::Add { .. }
+        | Command::Resolve { plan: false, .. }
+        | Command::Refresh { apply: true, .. }
+        | Command::Gc { delete: true } => Some(spil_config::acquire(root)?),
+        _ => None,
+    };
     let (requests, mode, network) = match command {
         Command::Scrub => {
             let bad = store.scrub()?;

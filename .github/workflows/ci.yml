@@ -90,10 +90,10 @@ jobs:
           name: deck
           path: web/dist
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   browser:
-    name: Deck, TLS, pairing, passkeys and audio
+    name: Deck, TLS, pairing, passkeys, audio and editor
     runs-on: ubuntu-latest
     defaults:
       run:

@@ -11,7 +11,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use spil_model::asset::{AssetHash, AssetKind, MediaType};
-use spil_protocol::Scope;
 use tokio::time::{Duration, Instant};
 
 use super::{Audio, library::tone, visible};
@@ -94,7 +93,7 @@ pub(super) async fn upload(
     request: Request,
 ) -> HttpResult<Json<AssetHash>> {
     let security = hub.security()?;
-    let admin = security.admin(request.headers()).await?;
+    let actor = security.editor(request.headers()).await?;
     let (kind, limit) = match kind.as_str() {
         "icon" => (AssetKind::Icon, 1024 * 1024),
         "sound" => (AssetKind::Sound, 10 * 1024 * 1024),
@@ -122,7 +121,7 @@ pub(super) async fn upload(
                 .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
         })
         .await?;
-    security.audit("asset.upload", &admin).await?;
+    security.audit("asset.upload", &actor).await?;
     Ok(Json(hash))
 }
 
@@ -137,12 +136,31 @@ async fn agent_assets(hub: &AppState, peer: &TlsPeer) -> HttpResult<BTreeSet<Ass
     }
     let audio = hub.audio()?;
     let state = audio.state.read().await;
-    Ok(state
+    let mut hashes: BTreeSet<_> = state
         .pads
         .iter()
         .map(|p| p.sound)
         .chain([audio.tone])
-        .collect())
+        .collect();
+    if let Some(editor) = &hub.config {
+        let revision = editor.active.borrow();
+        for button in revision.config.buttons.values() {
+            for step in button.all_steps() {
+                if let spil_model::button::ActionStep::Invoke(call) = step
+                    && call.connector.as_str() == "pc"
+                    && call.action == "audio.play"
+                    && let Some(hash) = call
+                        .params
+                        .get("sound")
+                        .and_then(|v| v["asset"].as_str())
+                        .and_then(|s| s.parse::<AssetHash>().ok())
+                {
+                    hashes.insert(hash);
+                }
+            }
+        }
+    }
+    Ok(hashes)
 }
 
 pub(super) async fn manifest(
@@ -199,7 +217,7 @@ async fn serve(
         }
     } else {
         let device = security.browser(&headers).await?.device;
-        if !device.scopes.contains(&Scope::Admin)
+        if !device.can_edit()
             && !audio.state.read().await.pads.iter().any(|pad| {
                 visible(&device, pad)
                     && (pad.sound == hash

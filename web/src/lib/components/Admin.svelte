@@ -64,6 +64,7 @@
     <Brand />
     <nav class="row">
       <a class="action quiet" href="/">Deck</a>
+      <a class="action" href="/?admin&editor">Deck editor</a>
       <a class="action" href="/?admin&audio">Audio setup</a>
       {#if session.passkeys && supportsPasskeys()}
         <button class="action" disabled={registering} onclick={register}>Add passkey</button>

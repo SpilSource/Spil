@@ -119,6 +119,7 @@ async fn serve(mut socket: WebSocket, hub: AppState, pc: Arc<Pc>, mut lease: Opt
         registry.peers.insert(
             hello.kind.clone(),
             Peer {
+                catalog: hello.capabilities.clone(),
                 actions: hello
                     .capabilities
                     .actions

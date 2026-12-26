@@ -1,0 +1,28 @@
+[package]
+name = "spil-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+cap-std.workspace = true
+cap-fs-ext.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+spil-assets.workspace = true
+spil-config-files.workspace = true
+spil-history.workspace = true
+spil-model.workspace = true
+spil-resolve.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+ts-rs.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

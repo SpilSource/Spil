@@ -67,6 +67,20 @@ it('waits for the hub session before connecting to the demo deck', async () => {
   expect(screen.queryByRole('link')).toBeNull();
 });
 
+it('offers the full deck editor only to unrestricted edit devices', async () => {
+  for (const buttons of [['lamp'], []]) {
+    const device = { ...tablet, scopes: ['surface:press', 'surface:edit'], buttons };
+    request.mockResolvedValueOnce(Response.json({ ...session, device }));
+    const page = render(Root);
+    await screen.findByText('Studio');
+    const link = screen.queryByRole('link', { name: 'Deck editor' });
+    if (buttons.length) expect(link).toBeNull();
+    else expect(link).toHaveAttribute('href', '/?admin&editor');
+    expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull();
+    page.unmount();
+  }
+});
+
 it('fails closed until a session check succeeds', async () => {
   request
     .mockRejectedValueOnce(new TypeError())

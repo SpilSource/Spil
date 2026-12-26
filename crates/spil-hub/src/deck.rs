@@ -43,6 +43,10 @@ pub(crate) struct Deck {
 }
 
 impl Deck {
+    pub(crate) fn index(key: &str) -> Option<usize> {
+        LAYOUT.iter().position(|(_, id, _, _)| *id == key)
+    }
+
     pub(crate) fn button_id(index: usize) -> Option<&'static str> {
         LAYOUT.get(index).map(|(_, key, _, _)| *key)
     }

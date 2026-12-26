@@ -2,6 +2,7 @@
 
 pub mod api;
 mod audio;
+mod config;
 mod deck;
 mod pc;
 mod security;
@@ -32,6 +33,7 @@ pub fn app(state: AppState) -> axum::Router {
         .route("/agent", axum::routing::get(pc::upgrade))
         .merge(security::routes())
         .merge(audio::routes())
+        .merge(config::routes())
         .merge(sources::routes())
         .with_state(state.clone())
         .merge(api);
@@ -44,6 +46,7 @@ pub fn app(state: AppState) -> axum::Router {
 pub fn export_typescript(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     api::HealthResponse::export_all(cfg)?;
     api::audio::export(cfg)?;
+    config::export(cfg)?;
     sources::export(cfg)?;
     api::devices::export(cfg)
 }
