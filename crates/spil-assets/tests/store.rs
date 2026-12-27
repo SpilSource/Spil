@@ -283,6 +283,23 @@ fn lock_links_are_not_followed_even_when_dangling() {
 }
 
 #[test]
+fn identical_upload_preserves_an_already_verified_blob() {
+    let tmp = tempdir().unwrap();
+    let store = Store::open(tmp.path()).unwrap();
+    let id = store.put(b"same").unwrap();
+    let path = tmp.path().join(blob(id));
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+        .unwrap();
+    let before = fs::metadata(&path).unwrap().modified().unwrap();
+    assert_eq!(store.put(b"same").unwrap(), id);
+    assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), before);
+}
+
+#[test]
 fn shared_store_publishes_one_complete_blob_under_contention() {
     let tmp = tempdir().unwrap();
     let store = Arc::new(Store::open(tmp.path()).unwrap());

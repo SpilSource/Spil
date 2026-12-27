@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
 use cap_std::ambient_authority;
@@ -106,7 +107,17 @@ impl Store {
         }
         let id = hash(bytes);
         let hex = id.hex();
+        // On Windows a reader can get ACCESS_DENIED while another thread
+        // replaces an open blob. Serialize publication per shard and leave
+        // verified bytes in place, even across Store handles in the same hub.
+        static WRITERS: [Mutex<()>; 256] = [const { Mutex::new(()) }; 256];
+        let _writer = WRITERS[usize::from(id.as_bytes()[0])]
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let shard = ensure_dir(&self.blobs, &hex[..2])?;
+        if read_file(&shard, &hex, bytes.len()).is_ok_and(|stored| stored == bytes) {
+            return Ok(id);
+        }
         replace(&shard, &hex, bytes)?;
         Ok(id)
     }
