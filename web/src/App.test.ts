@@ -1,14 +1,19 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectDeck, type DeckView } from '$lib/api/deck';
-import type { ControlRender, RichButton } from '$lib/gen';
+import type { ControlRender, LayoutInfo, LayoutSelect, RichButton } from '$lib/gen';
 import App from './App.svelte';
 
 vi.mock('$lib/api/deck', () => ({ connectDeck: vi.fn() }));
 
-const connection = { press: vi.fn(), retry: vi.fn(), close: vi.fn() };
+const connection = {
+  press: vi.fn(),
+  retry: vi.fn(),
+  close: vi.fn(),
+  select: vi.fn<(params: LayoutSelect) => void>(),
+};
 let publish: (view: DeckView) => void;
 
 beforeEach(() => {
@@ -129,6 +134,169 @@ it('draws a distinct decorative glyph for each Studio and PC icon supplied by th
   const drawings = container.querySelectorAll('button svg[aria-hidden="true"]');
   expect(drawings).toHaveLength(icons.length);
   expect(new Set(Array.from(drawings, (svg) => svg.innerHTML)).size).toBe(icons.length);
+});
+
+it('loads only canonical local icon hashes and falls back to a glyph on error', async () => {
+  const { container } = render(App);
+  const hash = 'ef'.repeat(32);
+  await update([
+    key({ icon: `sha256:${hash}` }),
+    key({ icon: `sha256:${hash}/../path` }, 'bad'),
+    key({ icon: 'https://other.invalid/image.png' }, 'url'),
+  ]);
+  expect(container.querySelectorAll('img')).toHaveLength(1);
+  const image = screen.getByAltText('');
+  expect(image).toHaveAttribute('src', `/assets/sha256/${hash}/128.png`);
+  await fireEvent.error(image);
+  expect(container.querySelector('img')).toBeNull();
+  expect(container.querySelectorAll('button svg')).toHaveLength(3);
+});
+
+describe('layout deck', () => {
+  const layout: LayoutInfo = {
+    profile: 'desk',
+    profiles: ['desk', 'game'],
+    page: 'mics',
+    title: 'Microphones',
+    pending: null,
+    pinned: false,
+    auto: false,
+    defer: false,
+    cols: 2,
+    rows: 2,
+    dock_cols: 1,
+    dock_rows: 1,
+    can_back: true,
+  };
+  const controls: ControlRender[] = [
+    key(),
+    { control: 'key-1', content: { type: 'clear' } },
+    key({ label: 'Host mic' }, 'key-2'),
+    key({ label: 'Music' }, 'key-3'),
+    key({ label: 'Mute all' }, 'key-4'),
+    key({ label: 'Outside' }, 'key-5'),
+  ];
+  async function show(changes: Partial<LayoutInfo> = {}, status: DeckView['status'] = 'online') {
+    publish({ status, controls, layout: { ...layout, ...changes } });
+    await tick();
+  }
+  const button = (name: string) => screen.getByRole('button', { name });
+
+  it('uses the exact grid and dock slots, retaining the dock through page changes', async () => {
+    render(App);
+    await show();
+    expect(screen.getByRole('heading', { name: 'Microphones' })).toBeVisible();
+    expect(screen.queryByText('Demo')).toBeNull();
+    const page = screen.getByRole('region', { name: 'Page' });
+    const dock = screen.getByRole('region', { name: 'Dock' });
+    expect(page.children).toHaveLength(4);
+    expect(page.children[1]).toHaveAttribute('aria-hidden', 'true');
+    expect(within(page).getAllByRole('button')).toHaveLength(3);
+    expect(within(dock).getByRole('button', { name: 'Mute all' })).toBeVisible();
+    expect(screen.queryByText('Outside')).toBeNull();
+    await userEvent.click(button('Mute all'));
+    expect(connection.press).toHaveBeenCalledWith('key-4');
+    await show({ page: 'home', title: '', cols: 1, rows: 2, can_back: false });
+    expect(screen.getByRole('heading', { name: 'home' })).toBeVisible();
+    expect(page).not.toBeInTheDocument();
+    expect(within(dock).getByRole('button', { name: 'Host mic' })).toBeVisible();
+    expect(button('Back')).toBeDisabled();
+    await show({ dock_cols: 0, dock_rows: 0 });
+    expect(screen.queryByRole('region', { name: 'Dock' })).toBeNull();
+  });
+
+  it('shows a distinct empty view without any stale controls', async () => {
+    render(App);
+    await show({
+      profile: '',
+      profiles: [],
+      page: '',
+      title: '',
+      cols: 0,
+      rows: 0,
+      dock_cols: 0,
+      dock_rows: 0,
+      can_back: false,
+    });
+    expect(screen.getByText('No layout available')).toBeVisible();
+    expect(screen.queryByText('Guest mic')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Page' })).toBeNull();
+  });
+
+  it('sends pin, unpin, navigation and opt-in settings, displaying hub context and offline status', async () => {
+    const user = userEvent.setup();
+    render(App);
+    await show();
+    const profile = screen.getByRole('combobox', { name: 'Profile' });
+    const auto = screen.getByRole('switch', { name: 'Auto switch' });
+    const defer = screen.getByRole('switch', { name: 'Defer switches' });
+    expect(profile).toHaveValue('desk');
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'desk',
+      'game',
+    ]);
+    expect(auto).not.toBeChecked();
+    await user.click(button('Back'));
+    await user.click(button('Home'));
+    await user.click(button('Pin'));
+    await show({ pinned: true });
+    await user.selectOptions(profile, 'game');
+    await show({ pinned: true, profile: 'game' });
+    await user.click(button('Unpin'));
+    await show();
+    await user.click(auto);
+    await user.click(defer);
+    await show({ auto: true, defer: true, pending: 'game' });
+    expect(screen.getByRole('status', { name: 'Pending profile' })).toHaveTextContent('game');
+    expect(connection.select.mock.calls).toEqual([
+      [{ type: 'back' }],
+      [{ type: 'home' }],
+      [{ type: 'pin', profile: 'desk' }],
+      [{ type: 'pin', profile: 'game' }],
+      [{ type: 'pin', profile: null }],
+      [{ type: 'settings', auto: true, defer: false }],
+      [{ type: 'settings', auto: true, defer: true }],
+    ]);
+    await show({}, 'offline');
+    for (const item of [
+      auto,
+      defer,
+      profile,
+      button('Back'),
+      button('Home'),
+      button('Guest mic'),
+    ]) {
+      expect(item).toBeDisabled();
+    }
+  });
+
+  it('enters and exits fullscreen, following browser fullscreen changes', async () => {
+    const request = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const exit = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const root = document.documentElement;
+    Object.defineProperty(root, 'requestFullscreen', { configurable: true, value: request });
+    Object.defineProperties(document, {
+      exitFullscreen: { configurable: true, value: exit },
+      fullscreenEnabled: { configurable: true, value: true },
+      fullscreenElement: { configurable: true, writable: true, value: null },
+    });
+    try {
+      render(App);
+      await show();
+      await userEvent.click(button('Fullscreen'));
+      expect(request).toHaveBeenCalledOnce();
+      Object.assign(document, { fullscreenElement: root });
+      document.dispatchEvent(new Event('fullscreenchange'));
+      await tick();
+      await userEvent.click(button('Exit fullscreen'));
+      expect(exit).toHaveBeenCalledOnce();
+    } finally {
+      Reflect.deleteProperty(root, 'requestFullscreen');
+      for (const prop of ['exitFullscreen', 'fullscreenEnabled', 'fullscreenElement']) {
+        Reflect.deleteProperty(document, prop);
+      }
+    }
+  });
 });
 
 it('sends one press per pointer or keyboard activation, without guessing the next state', async () => {

@@ -8,6 +8,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import type {
   AudioBoard,
+  Config,
+  ConfigApply,
+  ConfigPlan,
+  ConfigView,
   DeviceInfo,
   DeviceRevoke,
   PairOptions,
@@ -67,7 +71,14 @@ const test = base.extend<{ origin: string }>({
 
 test.use({
   ignoreHTTPSErrors: true,
-  launchOptions: { args: ['--host-resolver-rules=MAP spil.test 127.0.0.1', '--no-proxy-server'] },
+  launchOptions: {
+    // Keep Web Audio's clock advancing on hosts without a working output device.
+    args: [
+      '--host-resolver-rules=MAP spil.test 127.0.0.1',
+      '--no-proxy-server',
+      '--disable-audio-output',
+    ],
+  },
 });
 
 test('tablet reviews, runs and undoes a reusable Studio control', async ({ page, origin }) => {
@@ -105,6 +116,91 @@ test('tablet reviews, runs and undoes a reusable Studio control', async ({ page,
   await click('Undo');
   await expect(page.getByText('Last change undone.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Select desk' })).toHaveCount(0);
+});
+
+test('configured tablet defers an automatic switch, renders an inherited dock and pins a profile', async ({
+  page,
+  origin,
+}) => {
+  await page.goto(`${origin}/?deck=layout`);
+  await page.getByLabel('Password').fill(password);
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('Sign in');
+  await expect(page.getByText('No layout available')).toBeVisible();
+  const config: Config = {
+    buttons: {
+      light: {
+        id: 'light',
+        label: ['Light: ', { state: 'mock.lamp' }],
+        actions: [{ connector: 'mock', action: 'toggle', params: { key: 'lamp' } }],
+      },
+      next: { id: 'next', label: 'Tools', actions: [{ navigate: 'tools' }] },
+      tool: {
+        id: 'tool',
+        label: 'Offline',
+        actions: [{ connector: 'pc', action: 'media.play_pause' }],
+      },
+    },
+    pages: {
+      main: { id: 'main', placements: [{ button: 'next', at: { col: 0, row: 0 } }] },
+      tools: { id: 'tools', placements: [{ button: 'tool', at: { col: 0, row: 0 } }] },
+      bar: { id: 'bar', placements: [{ button: 'light', at: { col: 0, row: 0 } }] },
+    },
+    profiles: {
+      desk: { id: 'desk', home: 'main', pages: ['tools'], dock: 'bar' },
+      live: {
+        id: 'live',
+        home: 'main',
+        extends: ['desk'],
+        overrides: { buttons: { light: { label: 'Lights on' }, next: { label: 'Live tools' } } },
+      },
+    },
+    contexts: {
+      lights: {
+        id: 'lights',
+        profile: 'live',
+        when: { state: 'mock.lamp', eq: true },
+        debounce_ms: 80,
+      },
+    },
+  };
+  await page.evaluate(async (serialized: string) => {
+    const config = JSON.parse(serialized) as Config;
+    const { revision: base } = (await (await fetch('/api/config')).json()) as ConfigView;
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(`/api/config/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Spil-CSRF': '1' },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return response;
+    };
+    const { token } = (await (await post('plan', { base, config })).json()) as ConfigPlan;
+    await post('apply', {
+      base,
+      config,
+      token,
+      message: 'Add desk and live profiles',
+    } satisfies ConfigApply);
+  }, JSON.stringify(config));
+  const profile = page.getByRole('combobox', { name: 'Profile' });
+  await expect(profile).toHaveValue('desk');
+  await page.getByRole('switch', { name: 'Auto switch' }).check();
+  await click('Tools');
+  await expect(page.getByRole('button', { name: 'Offline' })).toBeDisabled();
+  await click('Light: false');
+  await expect(page.getByRole('status', { name: 'Pending profile' })).toContainText('live');
+  await expect(profile).toHaveValue('desk');
+  await click('Home');
+  await expect(profile).toHaveValue('live');
+  await expect(page.getByRole('region', { name: 'Dock' })).toContainText('Lights on');
+  await expect(page.getByRole('region', { name: 'Page' })).toContainText('Live tools');
+  await profile.selectOption('desk');
+  await expect(page.getByRole('button', { name: 'Unpin' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Light: true' })).toBeEnabled();
+  await click('Unpin');
+  await expect(profile).toHaveValue('live');
 });
 
 test('HTTPS admin, passkey, scoped QR pairing and live revocation', async ({

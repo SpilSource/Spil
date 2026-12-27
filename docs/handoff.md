@@ -1,4 +1,4 @@
-# Handoff: Milestone 5
+# Handoff: Milestone 6
 
 Read this first, then `docs/decisions.md` (why things are the way they are), `docs/followups.md` (known gaps) and `docs/design/asset-sources.md` (approved asset design).
 
@@ -34,7 +34,7 @@ Read this first, then `docs/decisions.md` (why things are the way they are), `do
 | `web/` | Svelte 5 + Vite + strict TS. Responsive Studio deck, WebSocket client, Vitest, Playwright and a strict gzipped JS+CSS budget below 250 KB. |
 | `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, codegen drift, Rust tests, six-target builds embedding one Vite artifact, frontend checks and Playwright. |
 
-## M5 review
+## M6 review
 
 The [quickstart](../README.md) covers all three binaries, the web UI, generation and checks.
 The [progress log](progress.md) records verification and implementation commits.
@@ -55,6 +55,12 @@ and [CLI imports](assets-cli.md) for vendoring and maintenance. Keep
 or [CLI review](config-cli.md). The watcher keeps the last valid configuration.
 Runtime actions use the hash-only revision in `Editor::active`; authoring
 and Git keep the original paths, URLs and pins.
+
+Open [Pages](profiles.md) on two paired devices. Each layout session
+renders an effective profile over the shared mock and PC snapshots.
+`layout/snapshot.rs` projects connector state, checks capabilities and routes
+calls. `layout/navigation.rs` owns automatic switching and the page stack.
+The editor and configured surfaces share the per-button scheduler.
 
 Review the six-target CI matrix after publishing. The project license is still undecided.
 

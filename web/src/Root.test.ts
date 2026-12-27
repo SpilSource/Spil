@@ -143,6 +143,18 @@ it('removes QR secrets before the session request and pairs a restricted surface
   expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull();
 });
 
+it('opens configured pages for a tablet restricted to a custom profile', async () => {
+  const device = { ...tablet, profiles: ['desk'] };
+  request.mockResolvedValueOnce(Response.json({ ...session, device }));
+  render(Root);
+  await waitFor(() => {
+    expect(connectDeck).toHaveBeenCalledOnce();
+  });
+  expect(location.search).toBe('?deck=layout');
+  expect(screen.queryByRole('link', { name: 'Soundboard' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Studio' })).toBeNull();
+});
+
 it('clears and redeems a pairing link pasted into a tab already showing login', async () => {
   request
     .mockResolvedValueOnce(Response.json(session))

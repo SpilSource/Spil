@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { RichButton } from '$lib/gen';
+  import { asset } from '$lib/api/audio';
+  import type { AssetHash, RichButton } from '$lib/gen';
   import Glyph from './Glyph.svelte';
 
   let {
@@ -17,6 +18,8 @@
   const id = $props.id();
   const feedback = { idle: '', pending: 'Pending', done: 'Done', failed: 'Failed' };
   const activity = $derived(feedback[content.activity]);
+  let broken = $state<AssetHash>();
+  const icon = $derived(content.icon);
 </script>
 
 <button
@@ -41,11 +44,29 @@
       <span class="state" aria-hidden="true">{content.active ? 'On' : 'Off'}</span>
     {/if}
   </span>
-  <Glyph name={content.icon} />
+  {#if icon && icon !== broken && /^sha256:[a-f0-9]{64}$/.test(icon)}
+    <img
+      src="{asset(icon)}/128.png"
+      alt=""
+      draggable="false"
+      onerror={() => {
+        broken = icon;
+      }}
+    />
+  {:else}
+    <Glyph name={icon} />
+  {/if}
   <span class="label">{content.label}</span>
 </button>
 
 <style>
+  img {
+    width: var(--glyph-size);
+    height: var(--glyph-size);
+    object-fit: contain;
+    border-radius: var(--radius-md);
+  }
+
   button {
     --glyph-size: clamp(2.5rem, 7vmin, 4.25rem);
     --inset: clamp(0.75rem, 2.3vmin, 1.5rem);

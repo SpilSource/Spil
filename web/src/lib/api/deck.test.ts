@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   ControlRender,
   Hello,
+  LayoutInfo,
+  LayoutSelect,
   NotificationMethods,
   Request,
   StateSnapshot,
@@ -71,8 +73,8 @@ const welcome: Welcome = {
 };
 const snapshot: StateSnapshot = { stream: 'mock', seq: 10, entries: {} };
 
-function buttons(): ControlRender[] {
-  return Array.from({ length: 12 }, (_, i) => ({
+function buttons(count = 12): ControlRender[] {
+  return Array.from({ length: count }, (_, i) => ({
     control: `key-${String(i)}`,
     content: {
       type: 'rich',
@@ -472,6 +474,235 @@ describe('PC deck', () => {
       expect(view.pc).toBeNull();
     },
   );
+});
+
+describe('layout deck', () => {
+  const layout: LayoutInfo = {
+    profile: 'desk',
+    profiles: ['desk', 'game'],
+    page: 'main',
+    title: 'Desk',
+    pending: null,
+    pinned: false,
+    auto: false,
+    defer: false,
+    cols: 2,
+    rows: 1,
+    dock_cols: 1,
+    dock_rows: 1,
+    can_back: false,
+  };
+  const baseline: StateSnapshot = { stream: 'layout', seq: 0, entries: {} };
+
+  beforeEach(() => {
+    vi.stubGlobal('location', new URL('https://desk.local/?deck=layout'));
+  });
+
+  function connected(ws = start()) {
+    ws.open();
+    ws.reply(welcome);
+    ws.reply(baseline);
+    return ws;
+  }
+
+  it('advertises 512 row-major keys, waits for metadata and renders the whole ordered surface', () => {
+    const ws = connected();
+    expect(ws.hello.kind).toBe('web-layout');
+    const surface = ws.hello.capabilities.surfaces[0];
+    expect(surface).toMatchObject({
+      kind: 'web-layout',
+      display: { type: 'rich' },
+      grid: { cols: 16, rows: 32 },
+    });
+    expect(surface?.controls).toHaveLength(512);
+    expect(surface?.controls.at(-1)).toMatchObject({ id: 'key-511', at: { col: 15, row: 31 } });
+    expect(ws.sent[1]).toMatchObject({ method: 'state.snapshot', params: { stream: 'layout' } });
+    ws.notify('layout.changed', layout);
+    expect(view).toEqual({ status: 'connecting', layout: null, controls: [] });
+    ws.render(1, buttons(512).reverse());
+    expect(view).toEqual({ status: 'online', layout, controls: buttons(512) });
+    ws.notify('layout.changed', { ...layout, auto: true, pending: 'game' });
+    expect(view.layout).toMatchObject({ auto: true, pending: 'game' });
+    ws.render(2, [{ control: 'key-2', content: { type: 'clear' } }]);
+    deck.press('key-2');
+    deck.press('key-3');
+    deck.press('key-1');
+    expect(ws.sent.slice(2)).toEqual(
+      ['down', 'up'].map((type) => ({
+        jsonrpc: '2.0',
+        method: 'input.event',
+        params: { surface: ws.surface, control: 'key-1', event: { type } },
+      })),
+    );
+  });
+
+  it.each(['missing metadata', 'partial render', 'raw snapshot'])(
+    'rejects a bad baseline: %s',
+    (reason) => {
+      const ws = start();
+      ws.open();
+      ws.reply(welcome);
+      ws.reply(
+        reason === 'raw snapshot'
+          ? { ...baseline, entries: { focus: { status: 'known', value: 'private' } } }
+          : baseline,
+      );
+      if (reason !== 'missing metadata') ws.notify('layout.changed', layout);
+      ws.render(1, buttons(reason === 'partial render' ? 511 : 512));
+      expect(view).toEqual({ status: 'offline', layout: null, controls: [] });
+    },
+  );
+
+  it('pairs page changes with their render, blocking taps on stale bindings', () => {
+    const ws = connected();
+    ws.notify('layout.changed', layout);
+    ws.render(1, buttons(512));
+    const sub = { ...layout, page: 'sub', title: 'Second page', can_back: true };
+    ws.notify('layout.changed', sub);
+    deck.press('key-0');
+    expect(view.layout).toEqual(layout);
+    expect(ws.sent).toHaveLength(2);
+    ws.render(2, [{ control: 'key-0', content: { type: 'clear' } }]);
+    expect(view.layout).toEqual(sub);
+    expect(view.controls[0]?.content.type).toBe('clear');
+    deck.press('key-1');
+    expect(ws.sent).toHaveLength(4);
+    ws.notify('layout.changed', layout);
+    vi.advanceTimersByTime(10000);
+    expect(view.status).toBe('offline');
+  });
+
+  it('accepts empty layouts and new pages without exposing state', () => {
+    const ws = connected();
+    const empty = {
+      ...layout,
+      profile: '',
+      profiles: [],
+      page: '',
+      title: '',
+      cols: 0,
+      rows: 0,
+      dock_cols: 0,
+      dock_rows: 0,
+    };
+    ws.notify('layout.changed', empty);
+    ws.render(1, buttons(512));
+    expect(view.layout).toEqual(empty);
+    deck.press('key-0');
+    expect(ws.sent).toHaveLength(2);
+    ws.notify('layout.changed', layout);
+    ws.render(2, buttons(3));
+    ws.notify('state.delta', {
+      stream: 'other',
+      seq: 1,
+      changes: { focus: { status: 'known', value: 'private' } },
+    });
+    expect(view).toEqual({ status: 'online', layout, controls: buttons(512) });
+  });
+
+  it.each([
+    { page: '' },
+    { page: '../private' },
+    { title: 2 },
+    { profile: 'private' },
+    { pending: 'private' },
+    { profiles: ['desk', 'desk'] },
+    { profiles: ['desk', false] },
+    { pinned: 'false' },
+    { can_back: null },
+    { auto: 1 },
+    { defer: undefined },
+    { cols: -1 },
+    { rows: 0.1 },
+    { cols: 17 },
+    { dock_rows: 0 },
+    { rows: 17 },
+    { dock_rows: 17 },
+    { dock_cols: 16, dock_rows: 32 },
+    { state: 'private' },
+  ])('rejects invalid metadata without replacing the last good layout: %j', (bad) => {
+    const ws = connected();
+    ws.notify('layout.changed', layout);
+    ws.render(1, buttons(512));
+    ws.receive({ jsonrpc: '2.0', method: 'layout.changed', params: { ...layout, ...bad } });
+    expect(view.status).toBe('offline');
+    expect(view.layout).toEqual(layout);
+  });
+
+  it('sends allowed selections only online and restores preferences once per reconnect', () => {
+    const ws = connected();
+    const pin = { type: 'pin', profile: 'game' } satisfies LayoutSelect;
+    const settings = { type: 'settings', auto: true, defer: true } satisfies LayoutSelect;
+    const notification = (params: LayoutSelect) => ({
+      jsonrpc: '2.0',
+      method: 'layout.select',
+      params,
+    });
+    expect(deck.select).toBeTypeOf('function');
+    deck.select?.(pin);
+    ws.notify('layout.changed', layout);
+    ws.render(1, buttons(512));
+    deck.select?.({ type: 'pin', profile: 'private' });
+    deck.select?.(pin);
+    deck.select?.(settings);
+    deck.select?.({ type: 'home' });
+    ws.close();
+    deck.select?.({ type: 'pin', profile: null });
+    expect(ws.sent.slice(2)).toEqual([
+      notification(pin),
+      notification(settings),
+      notification({ type: 'home' }),
+    ]);
+    deck.retry();
+    const next = connected(latest());
+    next.notify('layout.changed', layout);
+    expect(next.sent).toHaveLength(2);
+    next.render(1, buttons(512));
+    expect(next.sent.slice(2)).toEqual([pin, settings].map(notification));
+    window.dispatchEvent(new Event('online'));
+    next.reply(baseline);
+    next.notify('layout.changed', { ...layout, pinned: true, profile: 'game' });
+    next.render(2, buttons(512));
+    expect(next.sent).toHaveLength(5);
+    deck.select?.({ type: 'pin', profile: null });
+    expect(next.sent.at(-1)).toEqual(notification({ type: 'pin', profile: null }));
+    deck.retry();
+    const again = connected(latest());
+    again.notify('layout.changed', layout);
+    again.render(1, buttons(512));
+    expect(again.sent.slice(2)).toEqual([notification(settings)]);
+  });
+
+  it('drops pins no longer offered on a new connection', () => {
+    const ws = connected();
+    ws.notify('layout.changed', layout);
+    ws.render(1, buttons(512));
+    expect(view.status).toBe('online');
+    deck.select?.({ type: 'pin', profile: 'game' });
+    for (const profiles of [['desk'], layout.profiles]) {
+      deck.retry();
+      const next = connected(latest());
+      next.notify('layout.changed', { ...layout, profiles });
+      next.render(1, buttons(512));
+      expect(next.sent).toHaveLength(2);
+    }
+  });
+
+  it('discards revoked preferences on a visibility resync too', () => {
+    const ws = connected();
+    ws.notify('layout.changed', layout);
+    ws.render(1, buttons(512));
+    deck.select?.({ type: 'pin', profile: 'game' });
+    window.dispatchEvent(new Event('online'));
+    ws.reply(baseline);
+    ws.notify('layout.changed', { ...layout, profiles: ['desk'] });
+    ws.render(2, buttons(512));
+    deck.retry();
+    const next = connected(latest());
+    next.notify('layout.changed', layout);
+    next.render(1, buttons(512));
+    expect(next.sent).toHaveLength(2);
+  });
 });
 
 describe('connection lifecycle', () => {

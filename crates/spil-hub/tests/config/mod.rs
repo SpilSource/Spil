@@ -79,6 +79,21 @@ async fn editing_the_full_tree_requires_edit_scope_without_device_restrictions()
 }
 
 #[tokio::test]
+async fn offline_groups_expose_condition_keys_without_claiming_online_actions() {
+    let hub = Server::start(true).await;
+    let admin = hub.login().await;
+    let catalog = view(&hub, &admin).await;
+    assert!(
+        catalog["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|key| key["key"] == "pc.os")
+    );
+    assert!(catalog["actions"].get("pc").is_none());
+}
+
+#[tokio::test]
 async fn editor_previews_without_writing_then_applies_tests_and_undoes_one_revision() {
     let hub = Server::start(false).await;
     assert_eq!(hub.get("config", "").await.status(), 401);

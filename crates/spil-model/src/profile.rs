@@ -4,6 +4,9 @@ use ts_rs::TS;
 
 use crate::id::{PageId, ProfileId};
 
+mod merge;
+pub use merge::{MergeError, ProfileOverlay, flatten};
+
 /// How a button whose `available_when` fails is drawn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
@@ -19,7 +22,7 @@ impl UnavailableStyle {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub id: ProfileId,
@@ -44,6 +47,9 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "UnavailableStyle::is_default")]
     #[ts(optional, as = "Option<UnavailableStyle>")]
     pub unavailable: UnavailableStyle,
+    #[serde(default, skip_serializing_if = "ProfileOverlay::is_empty")]
+    #[ts(optional, as = "Option<ProfileOverlay>")]
+    pub overrides: ProfileOverlay,
 }
 
 #[cfg(test)]

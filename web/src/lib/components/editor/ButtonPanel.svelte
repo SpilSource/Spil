@@ -4,13 +4,17 @@
     ActionStep,
     Button,
     Condition,
+    Label,
     PressPolicy,
     StateKeyDecl,
+    Variant,
   } from '$lib/gen';
   import ActionBuilder from './ActionBuilder.svelte';
   import ButtonIcon from './ButtonIcon.svelte';
   import ConditionBuilder from './ConditionBuilder.svelte';
-  import { caption, iconHash, invalidHash } from './layout';
+  import { iconHash, invalidHash } from './layout';
+  import LiveLabel from './LiveLabel.svelte';
+  import VariantEditor from '../profiles/VariantEditor.svelte';
 
   let {
     button,
@@ -80,30 +84,13 @@
       <button class="action" disabled={!canTest} onclick={test}>Test saved button</button>
     </div>
     {#if !canTest}<p>Apply your changes before testing this button.</p>{/if}
-    {#if Array.isArray(button.label)}
-      <div class="row spread">
-        <p>Live label: {caption(button)}</p>
-        <button
-          class="action"
-          onclick={() => {
-            set('label', '');
-          }}
-        >
-          Replace with text
-        </button>
-      </div>
-    {:else}
-      <label>
-        Button label
-        <input
-          value={button.label ?? ''}
-          placeholder={button.id}
-          oninput={(e) => {
-            set('label', e.currentTarget.value || undefined);
-          }}
-        />
-      </label>
-    {/if}
+    <LiveLabel
+      value={button.label}
+      {keys}
+      change={(value: Label | undefined) => {
+        set('label', value);
+      }}
+    />
     <label>
       Button notes
       <textarea
@@ -205,6 +192,15 @@
       }}
     />
   </section>
+  <VariantEditor
+    value={button.variants ?? []}
+    {actions}
+    {pages}
+    {keys}
+    change={(value: Variant[]) => {
+      set('variants', value.length ? value : undefined);
+    }}
+  />
   <section class="panel stack" aria-label="Active when">
     <h2>Active when</h2>
     <ConditionBuilder

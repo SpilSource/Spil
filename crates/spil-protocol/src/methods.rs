@@ -34,6 +34,33 @@ pub struct SnapshotRequest {
     pub stream: StreamId,
 }
 
+/// Presentation metadata only. Positions refer to row-major page cells followed by the dock.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct LayoutInfo {
+    pub profile: String,
+    pub profiles: Vec<String>,
+    pub page: String,
+    pub title: String,
+    pub pending: Option<String>,
+    pub pinned: bool,
+    pub auto: bool,
+    pub defer: bool,
+    pub cols: u16,
+    pub rows: u16,
+    pub dock_cols: u16,
+    pub dock_rows: u16,
+    pub can_back: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LayoutSelect {
+    Pin { profile: Option<String> },
+    Settings { auto: bool, defer: bool },
+    Home,
+    Back,
+}
+
 /// A connector-defined event, forwarded to subscribers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct ConnectorEvent {
@@ -83,6 +110,8 @@ notification!(RenderDiffNotification, "render.diff", RenderDiff);
 notification!(EventEmit, "event.emit", ConnectorEvent);
 method!(CatalogSearch, "catalog.search", CatalogQuery => CatalogPage);
 notification!(SurfaceUpdate, "surface.update", SurfaceDecl);
+notification!(LayoutChanged, "layout.changed", LayoutInfo);
+notification!(LayoutSelection, "layout.select", LayoutSelect);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MethodKind {
@@ -132,6 +161,8 @@ pub const METHODS: &[MethodInfo] = &[
     notification_info::<EventEmit>(Direction::ClientToHub),
     request_info::<CatalogSearch>(Direction::Bidirectional),
     notification_info::<SurfaceUpdate>(Direction::ClientToHub),
+    notification_info::<LayoutChanged>(Direction::HubToClient),
+    notification_info::<LayoutSelection>(Direction::ClientToHub),
 ];
 
 pub fn lookup(name: &str) -> Option<&'static MethodInfo> {
@@ -235,6 +266,8 @@ pub fn method_ts_signatures(cfg: &ts_rs::Config) -> Vec<MethodTs> {
         notification_ts::<EventEmit>(cfg),
         request_ts::<CatalogSearch>(cfg),
         notification_ts::<SurfaceUpdate>(cfg),
+        notification_ts::<LayoutChanged>(cfg),
+        notification_ts::<LayoutSelection>(cfg),
     ]
 }
 
@@ -262,6 +295,8 @@ mod tests {
                 "event.emit",
                 "catalog.search",
                 "surface.update",
+                "layout.changed",
+                "layout.select",
             ]
         );
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());

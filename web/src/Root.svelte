@@ -33,6 +33,12 @@
         !device.buttons.length),
   );
   const allowsAudio = $derived(!device?.profiles.length || device.profiles.includes('audio'));
+  const allowsStudio = $derived(!device?.profiles.length || device.profiles.includes('studio'));
+  const allowsLayout = $derived(!device?.profiles.length || device.profiles.some(custom));
+  let layoutPage = $state(false);
+  function custom(id: string) {
+    return !['studio', 'pc', 'audio'].includes(id);
+  }
   let failure = $state('');
   let notice = $state('');
   let leaving = $state(false);
@@ -64,14 +70,16 @@
       const url = new URL(location.href);
       const deck = url.searchParams.get('deck');
       const current = deck === 'pc' || deck === 'audio' ? deck : 'studio';
-      if (!profiles.includes(current)) {
+      if (deck === 'layout' ? !profiles.some(custom) : !profiles.includes(current)) {
         if (profiles.includes('pc')) url.searchParams.set('deck', 'pc');
         else if (profiles.includes('audio')) url.searchParams.set('deck', 'audio');
-        else url.searchParams.delete('deck');
+        else if (profiles.includes('studio')) url.searchParams.delete('deck');
+        else url.searchParams.set('deck', 'layout');
         history.replaceState(history.state, '', url);
       }
     }
     audioPage = new URLSearchParams(location.search).get('deck') === 'audio';
+    layoutPage = new URLSearchParams(location.search).get('deck') === 'layout';
     if (resetTimer) schedule(240_000);
   }
 
@@ -265,6 +273,8 @@
     <App {check} secured={session.secured}>
       {#snippet account()}
         {#if session?.secured}
+          {#if !layoutPage && allowsLayout}<a class="action" href="/?deck=layout">Pages</a>{/if}
+          {#if layoutPage && allowsStudio}<a class="action" href="/">Studio</a>{/if}
           {#if allowsAudio}<a class="action" href="/?deck=audio">Soundboard</a>{/if}
           {#if canEdit}<a class="action" href="/?admin&editor">Deck editor</a>{/if}
           {#if admin}<a class="action" href="/?admin">Admin</a>{/if}

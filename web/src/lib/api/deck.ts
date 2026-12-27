@@ -1,6 +1,8 @@
 import type {
   ControlId,
   ControlRender,
+  LayoutInfo,
+  LayoutSelect,
   Notification,
   NotificationMethods,
   RenderDiff,
@@ -16,6 +18,8 @@ import {
   isRenderDiff,
   isSnapshot,
   knownString,
+  layoutGrid,
+  readLayout,
   validWelcome,
 } from './deck-wire';
 
@@ -24,10 +28,13 @@ interface DeckView {
   controls: ControlRender[];
   /** Omitted on Studio; null when the PC deck has no current machine. */
   pc?: { machine: string; os: string } | null;
+  /** Only the layout stream publishes page metadata, after a complete baseline. */
+  layout?: LayoutInfo | null;
 }
 
 interface DeckConnection {
   press: (control: ControlId) => void;
+  select?: (selection: LayoutSelect) => void;
   retry: () => void;
   close: () => void;
 }
@@ -40,10 +47,10 @@ const syncTimeout = 10000;
 
 function webSurface(stream: StreamId): SurfaceDecl {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const grid = { cols: 4, rows: 3 };
+  const grid = stream === 'layout' ? layoutGrid : { cols: 4, rows: 3 };
   return {
     id: `web-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`,
-    kind: stream === 'pc' ? 'web-pc' : 'web',
+    kind: stream === 'mock' ? 'web' : `web-${stream}`,
     display: { type: 'rich' },
     grid,
     controls: Array.from({ length: grid.cols * grid.rows }, (_, i) => ({
@@ -60,7 +67,8 @@ export function connectDeck(
   publish: (view: DeckView) => void,
   check?: ReconnectCheck,
 ): DeckConnection {
-  const stream = new URLSearchParams(location.search).get('deck') === 'pc' ? 'pc' : 'mock';
+  const route = new URLSearchParams(location.search).get('deck');
+  const stream = route === 'pc' || route === 'layout' ? route : 'mock';
   const surface = webSurface(stream);
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
   const positions = new Map(surface.controls.map(({ id }, index) => [id, index]));
@@ -77,12 +85,18 @@ export function connectDeck(
   let controls: ControlRender[] = [];
   let machine: string | undefined;
   let os: string | undefined;
+  let layout: LayoutInfo | null = null;
+  let nextLayout: LayoutInfo | undefined;
+  let pin: string | null = null;
+  let settings: Extract<LayoutSelect, { type: 'settings' }> | undefined;
+  let restore = false;
 
   function publishView(status: DeckView['status']) {
     const view: DeckView = { status, controls };
     if (stream === 'pc') {
       view.pc = status === 'online' && machine && os ? { machine, os } : null;
     }
+    if (stream === 'layout') view.layout = layout;
     publish(view);
   }
 
@@ -110,6 +124,7 @@ export function connectDeck(
     if (lifetime.signal.aborted || paused) return;
     disconnect();
     phase = 'hello';
+    restore = stream === 'layout';
     renderSeq = 0;
     stateSeq = 0;
     session = new AbortController();
@@ -167,11 +182,24 @@ export function connectDeck(
   function resync() {
     const wasOnline = phase === 'online';
     phase = 'snapshot';
+    nextLayout = undefined;
     if (wasOnline) {
+      window.clearTimeout(timer);
       timer = window.setTimeout(fail, syncTimeout);
       publishView('connecting');
     }
     request('state.snapshot', { stream });
+  }
+
+  function select(params: LayoutSelect): boolean {
+    if (phase !== 'online' || !layout) return false;
+    if (params.type === 'pin') {
+      if (params.profile !== null && !layout.profiles.includes(params.profile)) return false;
+      pin = params.profile;
+    } else if (params.type === 'settings') {
+      settings = params;
+    }
+    return send({ jsonrpc: '2.0', method: 'layout.select', params });
   }
 
   function render(diff: RenderDiff) {
@@ -198,10 +226,21 @@ export function connectDeck(
       fail();
       return;
     }
+    if (phase === 'render' && stream === 'layout' && !nextLayout) {
+      fail();
+      return;
+    }
+    if (nextLayout) layout = nextLayout;
+    nextLayout = undefined;
     window.clearTimeout(timer);
     delay = initialDelay;
     controls = next;
     phase = 'online';
+    if (restore && layout) {
+      restore = false;
+      if (pin && !select({ type: 'pin', profile: pin })) return;
+      if (settings && !select(settings)) return;
+    }
     publishView('online');
   }
 
@@ -241,6 +280,26 @@ export function connectDeck(
         if (changes.os) os = knownString(changes.os);
         if (phase === 'online') publishView('online');
       }
+    } else if (method === 'layout.changed' && stream === 'layout') {
+      const info = readLayout(params);
+      if (!info) return false;
+      if (pin && !info.profiles.includes(pin)) pin = null;
+      // Settings may arrive on their own. Never pair a new page with stale bindings.
+      if (
+        phase === 'render' ||
+        layout?.profile !== info.profile ||
+        layout.page !== info.page ||
+        layout.cols !== info.cols ||
+        layout.rows !== info.rows ||
+        layout.dock_cols !== info.dock_cols ||
+        layout.dock_rows !== info.dock_rows
+      ) {
+        if (phase === 'online' && !nextLayout) timer = window.setTimeout(fail, syncTimeout);
+        nextLayout = info;
+      } else {
+        layout = info;
+        publishView('online');
+      }
     } else if (method === 'render.diff') {
       if (!isRenderDiff(params)) return false;
       render(params);
@@ -264,8 +323,12 @@ export function connectDeck(
   }
 
   function press(control: ControlId) {
-    if (phase !== 'online') return;
-    const content = controls.find((item) => item.control === control)?.content;
+    if (phase !== 'online' || nextLayout) return;
+    const position = positions.get(control);
+    if (position === undefined) return;
+    if (layout && position >= layout.cols * layout.rows + layout.dock_cols * layout.dock_rows)
+      return;
+    const content = controls[position]?.content;
     if (content?.type !== 'rich' || !content.available) return;
     for (const type of ['down', 'up'] as const) {
       const params: NotificationMethods['input.event']['params'] = {
@@ -314,6 +377,7 @@ export function connectDeck(
   void open();
   return {
     press,
+    ...(stream === 'layout' ? { select } : {}),
     retry,
     close() {
       lifetime.abort();

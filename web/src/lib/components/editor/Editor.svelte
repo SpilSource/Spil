@@ -14,6 +14,7 @@
     Page,
   } from '$lib/gen';
   import Brand from '../Brand.svelte';
+  import ProfileEditor from '../profiles/ProfileEditor.svelte';
   import ButtonPanel from './ButtonPanel.svelte';
   import CreateDialog from './CreateDialog.svelte';
   import PageCanvas from './PageCanvas.svelte';
@@ -188,7 +189,7 @@
   <header class="row spread">
     <Brand />
     <nav class="row">
-      <a class="action quiet" href="/">Deck</a>
+      <a class="action quiet" href="/?deck=layout">Pages</a>
       {#if admin}<a class="action" href="/?admin">Admin</a>{/if}
       {@render exit()}
     </nav>
@@ -234,6 +235,14 @@
   {#if failure}<p role="alert">{failure}</p>{/if}
   {#if status}<p role="status">{status}</p>{/if}
   {#if saved}
+    {#if !preview}
+      <details class="settings">
+        <summary>Profiles, contexts and app aliases</summary>
+        <fieldset disabled={busy}>
+          <ProfileEditor config={draft} keys={saved.keys} {change} />
+        </fieldset>
+      </details>
+    {/if}
     <fieldset class="workspace" class:split={!preview && selected} disabled={busy}>
       <PageCanvas
         {buttons}
@@ -289,6 +298,19 @@
   }
   .toolbar {
     padding-block: var(--space-4);
+  }
+  .settings {
+    margin-bottom: var(--space-4);
+  }
+  .settings summary {
+    padding-block: var(--space-3);
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .settings fieldset {
+    min-width: 0;
+    padding: 0;
+    border: 0;
   }
   [role='alert'],
   [role='status'] {

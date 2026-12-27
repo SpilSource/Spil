@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::button::Button;
+use crate::button::{ActionStep, Button, Invoke};
 use crate::context::Context;
 use crate::id::{ButtonId, ContextId, MachineGroupId, PageId, ProfileId};
 use crate::machine::{AppAliases, MachineGroup};
@@ -33,4 +33,23 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "AppAliases::is_empty")]
     #[ts(optional, as = "Option<AppAliases>")]
     pub app_aliases: AppAliases,
+}
+
+impl Config {
+    /// Include replacement steps even when no current context selects the profile.
+    pub fn invocations(&self) -> impl Iterator<Item = (&ButtonId, &Invoke)> {
+        self.buttons
+            .iter()
+            .flat_map(|(id, button)| {
+                button.all_steps().filter_map(move |step| match step {
+                    ActionStep::Invoke(call) => Some((id, call)),
+                    _ => None,
+                })
+            })
+            .chain(
+                self.profiles
+                    .values()
+                    .flat_map(|p| p.overrides.invocations()),
+            )
+    }
 }

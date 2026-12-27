@@ -3,7 +3,8 @@ use std::path::Path;
 use spil_assets::Store;
 use spil_config_files::Files;
 use spil_model::{
-    asset::{AssetLockFile, AssetRef},
+    asset::{AssetKind, AssetLockFile, AssetRef},
+    button::{ActionStep, Icon, Invoke},
     config::Config,
 };
 use spil_resolve::{Audit, Mode, Report, Request};
@@ -14,6 +15,26 @@ fn requests(config: &Config) -> Result<Vec<Request>, Error> {
     let mut requests = vec![];
     for button in config.buttons.values() {
         requests.extend(Request::for_button(button)?);
+    }
+    for profile in config.profiles.values() {
+        for (_, icon) in profile.overrides.icons() {
+            if let Icon::Asset(source) = icon {
+                requests.push(Request {
+                    source: source.clone(),
+                    kind: AssetKind::Icon,
+                });
+            }
+        }
+        for (_, call) in profile.overrides.invocations() {
+            if call.action == "audio.play"
+                && let Some(sound) = call.params.get("sound")
+            {
+                requests.push(Request {
+                    source: serde_json::from_value(sound.clone())?,
+                    kind: AssetKind::Sound,
+                });
+            }
+        }
     }
     Ok(requests)
 }
@@ -55,17 +76,9 @@ pub(super) fn preview(
         errors.push("assets.lock.yaml: cannot read the asset lock".into());
         return Ok(vec![]);
     }
-    for button in config.buttons.values() {
-        for step in button.all_steps() {
-            if let spil_model::button::ActionStep::Invoke(call) = step
-                && call.action == "audio.play"
-                && !call.params.contains_key("sound")
-            {
-                errors.push(format!(
-                    "buttons/{}: audio.play requires a sound",
-                    button.id
-                ));
-            }
+    for (id, call) in config.invocations() {
+        if call.action == "audio.play" && !call.params.contains_key("sound") {
+            errors.push(format!("buttons/{id}: audio.play requires a sound"));
         }
     }
     let refs = requests(config)?;
@@ -127,7 +140,6 @@ fn lock(files: &Files) -> Result<Option<AssetLockFile>, Error> {
 }
 
 pub(super) fn resolved(files: &Files, config: &Config) -> Result<Config, Error> {
-    use spil_model::button::{ActionStep, Icon};
     let lock = lock(files)?;
     let replace = |source: &mut AssetRef| -> Result<(), Error> {
         if let Some(key) = source.source_key() {
@@ -144,7 +156,29 @@ pub(super) fn resolved(files: &Files, config: &Config) -> Result<Config, Error> 
         }
         Ok(())
     };
+    let resolve_call = |call: &mut Invoke| -> Result<(), Error> {
+        if call.action == "audio.play" {
+            let sound = call
+                .params
+                .get_mut("sound")
+                .ok_or_else(|| Error::Invalid("audio.play requires a sound".into()))?;
+            let mut source = serde_json::from_value(sound.take())?;
+            replace(&mut source)?;
+            *sound = serde_json::to_value(source)?;
+        }
+        Ok(())
+    };
     let mut result = config.clone();
+    for profile in result.profiles.values_mut() {
+        for (_, icon) in profile.overrides.icons_mut() {
+            if let Icon::Asset(source) = icon {
+                replace(source)?;
+            }
+        }
+        for (_, call) in profile.overrides.invocations_mut() {
+            resolve_call(call)?;
+        }
+    }
     for button in result.buttons.values_mut() {
         if let Some(Icon::Asset(icon)) = &mut button.icon {
             replace(icon)?;
@@ -154,16 +188,8 @@ pub(super) fn resolved(files: &Files, config: &Config) -> Result<Config, Error> 
             .iter_mut()
             .chain(button.variants.iter_mut().flat_map(|v| &mut v.actions))
         {
-            if let ActionStep::Invoke(call) = step
-                && call.action == "audio.play"
-            {
-                let sound = call
-                    .params
-                    .get_mut("sound")
-                    .ok_or_else(|| Error::Invalid("audio.play requires a sound".into()))?;
-                let mut source = serde_json::from_value(sound.take())?;
-                replace(&mut source)?;
-                *sound = serde_json::to_value(source)?;
+            if let ActionStep::Invoke(call) = step {
+                resolve_call(call)?;
             }
         }
     }

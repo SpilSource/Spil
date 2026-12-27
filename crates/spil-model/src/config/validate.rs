@@ -49,6 +49,17 @@ impl Config {
                 ));
             }
         }
+        // Avoid repeating a broken base reference for every child in the tree.
+        if errors.is_empty() {
+            for id in self.profiles.keys() {
+                if let Err(error) = crate::profile::flatten(self, id) {
+                    errors.push(ValidationError {
+                        location: format!("profiles/{id}"),
+                        kind: error.into(),
+                    });
+                }
+            }
+        }
         if errors.is_empty() {
             Ok(())
         } else {

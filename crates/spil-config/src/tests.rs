@@ -2,6 +2,44 @@ use super::*;
 use std::fs;
 
 #[test]
+fn profile_only_media_is_reviewed_and_compiled_before_switching() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("repo");
+    let mut ws = Workspace::open(&root, &tmp.path().join("private")).unwrap();
+    ws.refresh().unwrap();
+    let mut draft = ws.draft().unwrap();
+    draft.config=serde_json::from_value(serde_json::json!({
+        "buttons":{"light":{"id":"light"}},
+        "pages":{"main":{"id":"main","placements":[{"button":"light","at":{"col":0,"row":0}}]}},
+        "profiles":{"desk":{"id":"desk","home":"main","overrides":{"buttons":{"light":{"icon":"assets/key.svg"}}}}}
+    })).unwrap();
+    assert!(!ws.plan(&draft).unwrap().errors.is_empty());
+    fs::write(root.join("assets/key.svg"),r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle cx="6" cy="6" r="5"/></svg>"#).unwrap();
+    let plan = ws.plan(&draft).unwrap();
+    assert_eq!(plan.assets.len(), 1);
+    ws.apply(
+        &ConfigApply {
+            base: draft.base,
+            config: draft.config,
+            token: plan.token,
+            message: "Desk icon".into(),
+        },
+        "test",
+    )
+    .unwrap();
+    let icon = |config: &Config| {
+        serde_json::to_value(config).unwrap()["profiles"]["desk"]["overrides"]["buttons"]["light"]["icon"].clone()
+    };
+    assert!(
+        icon(&ws.resolved().unwrap())["asset"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha256:")
+    );
+    assert!(icon(ws.config()).to_string().contains("assets/key.svg"));
+}
+
+#[test]
 fn invalid_first_import_cannot_be_replaced_by_a_browser_draft() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("repo");

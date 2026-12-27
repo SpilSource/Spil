@@ -8,7 +8,9 @@
   } from '$lib/api/deck';
   import Brand from '$lib/components/Brand.svelte';
   import DeckKey from '$lib/components/DeckKey.svelte';
+  import LayoutDeck from '$lib/components/LayoutDeck.svelte';
   import { keepScreenAwake } from '$lib/components/keepScreenAwake';
+  import type { LayoutSelect } from '$lib/gen';
 
   let {
     account,
@@ -16,7 +18,10 @@
     secured = false,
   }: { account?: Snippet; check?: ReconnectCheck; secured?: boolean } = $props();
   let view = $state.raw<DeckView>({ status: 'connecting', controls: [] });
-  const title = $derived(view.pc === undefined ? 'Studio' : 'PC');
+  const deckName = $derived(
+    view.layout !== undefined ? 'Layout' : view.pc !== undefined ? 'PC' : 'Studio',
+  );
+  const title = $derived(view.layout?.page ? view.layout.title || view.layout.page : deckName);
   let deck: DeckConnection;
   const statuses = { connecting: 'Connecting', online: 'Connected', offline: 'Offline' };
 
@@ -36,7 +41,24 @@
   <title>{title} · Spil</title>
 </svelte:head>
 
-<main>
+{#snippet keys(start: number, count: number)}
+  {#each view.controls.slice(start, start + count) as { control, content }, index (control)}
+    {#if content.type === 'rich'}
+      <DeckKey
+        {content}
+        number={start + index + 1}
+        online={view.status === 'online'}
+        press={() => {
+          deck.press(control);
+        }}
+      />
+    {:else}
+      <div aria-hidden="true"></div>
+    {/if}
+  {/each}
+{/snippet}
+
+<main class:layout={view.layout !== undefined}>
   <header>
     <Brand />
     <h1>{title}</h1>
@@ -44,7 +66,7 @@
       <span class="mode machine" role="status" aria-label="Machine">
         {view.pc ? `${view.pc.machine} · ${view.pc.os}` : 'Machine offline'}
       </span>
-    {:else if !secured}
+    {:else if !secured && view.layout === undefined}
       <span class="mode">Demo</span>
     {/if}
     <span role="status" aria-label="Hub" aria-live="polite" data-status={view.status}>
@@ -55,7 +77,7 @@
 
   {#if view.status === 'offline'}
     <div class="notice">
-      {title} hub unavailable
+      {deckName} hub unavailable
       <button
         type="button"
         onclick={() => {
@@ -67,22 +89,18 @@
     </div>
   {/if}
 
-  {#if view.controls.length}
+  {#if view.layout}
+    <LayoutDeck
+      info={view.layout}
+      online={view.status === 'online'}
+      select={(selection: LayoutSelect) => {
+        deck.select?.(selection);
+      }}
+      {keys}
+    />
+  {:else if view.controls.length && view.layout === undefined}
     <div class="keys">
-      {#each view.controls as { control, content }, index (control)}
-        {#if content.type === 'rich'}
-          <DeckKey
-            {content}
-            number={index + 1}
-            online={view.status === 'online'}
-            press={() => {
-              deck.press(control);
-            }}
-          />
-        {:else}
-          <div aria-hidden="true"></div>
-        {/if}
-      {/each}
+      {@render keys(0, view.controls.length)}
     </div>
   {:else if view.status === 'connecting'}
     <div class="notice">Connecting to the {title} hub…</div>
@@ -104,6 +122,11 @@
       max(env(safe-area-inset-left), var(--gutter));
   }
 
+  .layout {
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
   header,
   [data-status] {
     display: flex;
@@ -118,6 +141,7 @@
   }
 
   h1 {
+    overflow-wrap: anywhere;
     margin: 0 0 0 var(--space-3);
     padding-left: var(--space-5);
     border-left: 1px solid var(--border);

@@ -4,6 +4,7 @@ pub mod api;
 mod audio;
 mod config;
 mod deck;
+mod layout;
 mod pc;
 mod security;
 mod session;

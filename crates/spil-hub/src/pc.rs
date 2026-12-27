@@ -1,6 +1,7 @@
-//! One ordered machine group for the local PC deck. Peers become eligible
-//! only after a complete snapshot, and never inherit another peer's work.
+//! The CLI group admits peers; configured layouts may select ordered subsets.
+//! Peers become eligible only after a complete snapshot.
 mod bindings;
+mod groups;
 mod socket;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -11,7 +12,7 @@ use spil_model::machine::MachineGroup;
 use spil_protocol::{
     ActionInvoke, ActionPhase, ErrorObject, SecretString, StateDelta, StateSnapshot, StateValue,
 };
-use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
+use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 
 use crate::AppState;
 use crate::state::{Event, MAX_SEQUENCE, Subscription, event};
@@ -36,6 +37,7 @@ pub(crate) struct Pc {
     token: Option<SecretString>,
     pub(crate) bindings: PcBindings,
     group: MachineGroup,
+    changes: watch::Sender<u64>,
     registry: Mutex<Registry>,
 }
 
@@ -56,6 +58,8 @@ struct Peer {
 #[derive(Debug)]
 struct Registry {
     peers: HashMap<String, Peer>,
+    availability: HashMap<String, groups::Availability>,
+    changes: watch::Sender<u64>,
     selection: u64,
     snapshot: Arc<StateSnapshot>,
     events: broadcast::Sender<Arc<Event>>,
@@ -126,8 +130,15 @@ impl AppState {
             notes: None,
             members,
         };
+        let changes = watch::Sender::new(0);
         let registry = Registry {
             peers: HashMap::new(),
+            availability: group
+                .members
+                .iter()
+                .map(|name| (name.clone(), Default::default()))
+                .collect(),
+            changes: changes.clone(),
             selection: 0,
             snapshot: Arc::new(StateSnapshot {
                 stream: "pc".into(),
@@ -139,6 +150,7 @@ impl AppState {
         };
         self.pc = Some(Arc::new(Pc {
             group,
+            changes,
             token,
             bindings,
             registry: Mutex::new(registry),
@@ -173,11 +185,8 @@ fn project(active: Option<(&str, &Peer)>) -> Entries {
 
 impl Registry {
     fn refresh(&mut self, group: &MachineGroup) {
-        let active = group.members.iter().find_map(|name| {
-            let peer = self.peers.get(name)?;
-            peer.entries.as_ref()?;
-            Some((name.as_str(), peer))
-        });
+        self.refresh_groups();
+        let (active, _) = self.select(group);
         let entries = project(active);
         if entries == self.snapshot.entries || self.snapshot.seq >= MAX_SEQUENCE {
             return;
@@ -220,15 +229,33 @@ impl Registry {
 }
 
 impl Pc {
+    #[cfg(test)]
     pub(crate) async fn selected(&self) -> (Arc<StateSnapshot>, u64) {
         let registry = self.registry.lock().await;
         (registry.snapshot.clone(), registry.selection)
     }
 
-    pub(crate) async fn catalog(&self) -> Option<spil_protocol::Capabilities> {
+    pub(crate) async fn catalogs(
+        &self,
+        config: &spil_model::config::Config,
+    ) -> BTreeMap<String, spil_protocol::Capabilities> {
         let registry = self.registry.lock().await;
-        let name = bindings::known(&registry.snapshot, "machine")?.as_str()?;
-        Some(registry.peers.get(name)?.catalog.clone())
+        std::iter::once(&self.group)
+            .chain(
+                config
+                    .machines
+                    .values()
+                    .filter(|group| !matches!(group.id.as_str(), "pc" | "mock")),
+            )
+            .map(|group| {
+                let catalog = registry
+                    .select(group)
+                    .0
+                    .map(|(_, peer)| peer.catalog.clone())
+                    .unwrap_or_default();
+                (group.id.to_string(), catalog)
+            })
+            .collect()
     }
 
     pub(crate) async fn subscribe(&self) -> Subscription {
@@ -283,7 +310,9 @@ impl Pc {
 
     async fn update(&self, name: &str, entries: Option<Entries>) {
         let mut registry = self.registry.lock().await;
-        if let Some(peer) = registry.peers.get_mut(name) {
+        if let Some(peer) = registry.peers.get_mut(name)
+            && peer.entries != entries
+        {
             peer.entries = entries;
             registry.refresh(&self.group);
         }
@@ -354,10 +383,21 @@ impl Pc {
         (board, registry.selection)
     }
 
-    // Reserve the action in the same critical section used by physical deck
-    // presses. A failed send or disconnection is terminal, even during failover.
     pub(crate) async fn invoke(
         &self,
+        machine: &str,
+        selection: u64,
+        action: ActionInvoke,
+    ) -> crate::security::HttpResult<ActionPhase> {
+        self.invoke_on(&self.group, machine, selection, action)
+            .await
+    }
+
+    // Reserve the action in the same critical section used by physical deck
+    // presses. A failed send or disconnection is terminal, even during failover.
+    async fn invoke_on(
+        &self,
+        group: &MachineGroup,
         machine: &str,
         selection: u64,
         action: ActionInvoke,
@@ -366,7 +406,8 @@ impl Pc {
         let (reply, receiver) = oneshot::channel();
         {
             let mut registry = self.registry.lock().await;
-            if registry.pending.is_some() || registry.selection != selection {
+            let (snapshot, current) = registry.snapshot_for(group);
+            if registry.pending.is_some() || current != selection {
                 return Err(StatusCode::CONFLICT);
             }
             let peer = registry
@@ -375,8 +416,7 @@ impl Pc {
                 .filter(|p| {
                     p.entries.is_some()
                         && p.actions.contains(&action.action)
-                        && bindings::known(&registry.snapshot, "machine")
-                            .is_some_and(|v| v == machine)
+                        && bindings::known(&snapshot, "machine").is_some_and(|v| v == machine)
                 })
                 .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
             peer.send

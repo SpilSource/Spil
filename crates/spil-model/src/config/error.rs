@@ -23,6 +23,8 @@ impl fmt::Display for Target {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ValidationKind {
+    #[error(transparent)]
+    Profile(#[from] crate::profile::MergeError),
     #[error("id \"{id}\" does not match its key \"{key}\"")]
     IdMismatch { key: String, id: String },
     #[error("{field} references unknown {target} \"{id}\"")]

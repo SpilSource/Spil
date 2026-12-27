@@ -23,6 +23,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::AppState;
 use crate::api::devices::DeviceInfo;
+use crate::layout::Layout;
 use crate::security::Lease;
 use crate::state::{Event, Subscription};
 use access::allowed;
@@ -96,6 +97,7 @@ async fn serve(mut socket: WebSocket, hub: AppState, mut lease: Option<Lease>) {
         hub,
         surface: None,
         subscription: None,
+        layout: None,
     };
     let deadline = sleep(Duration::from_secs(10));
     let invalidated = async {
@@ -110,17 +112,21 @@ async fn serve(mut socket: WebSocket, hub: AppState, mut lease: Option<Lease>) {
             biased;
             ()=&mut invalidated=>break,
             _ = &mut deadline, if client.subscription.is_none() => break,
+            change = Layout::wait(&mut client.layout) => {
+                let Some(change)=change else {break};
+                client.changed(change).await
+            }
+            event = next_event(&mut client.subscription) => {
+                // Lagged surfaces reconnect for a consistent snapshot instead of
+                // applying an incomplete run of action and render notifications.
+                let Some(event) = event else { break };
+                client.reflect(event).await
+            }
             incoming = socket.recv() => match incoming {
                 Some(Ok(Frame::Text(text))) => client.receive(text.as_str()).await,
                 Some(Ok(Frame::Ping(_) | Frame::Pong(_))) => continue,
                 _ => break,
             },
-            event = next_event(&mut client.subscription) => {
-                // Lagged surfaces reconnect for a consistent snapshot instead of
-                // applying an incomplete run of action and render notifications.
-                let Some(event) = event else { break };
-                client.reflect(event)
-            }
         };
         let Ok(messages) = output else { break };
         for message in messages {
@@ -154,6 +160,7 @@ struct Session {
     connected: std::time::Instant,
     surface: Option<Surface>,
     subscription: Option<Subscription>,
+    layout: Option<Layout>,
 }
 
 type Output = Result<Vec<Message>, ErrorObject>;
@@ -196,6 +203,32 @@ impl Session {
         match request.method.as_str() {
             StateSnapshotMethod::NAME => {
                 let params = methods::request_params::<StateSnapshotMethod>(&request)?;
+                if surface.configured() {
+                    if params.stream.as_str() != "layout" {
+                        return Err(ErrorObject::invalid_params("unknown stream"));
+                    }
+                    let sub = self.hub.subscribe().await.ok_or_else(hub_unavailable)?;
+                    if self.layout.is_none() {
+                        self.layout = Some(
+                            Layout::new(
+                                &self.hub,
+                                self.device.as_ref().ok_or_else(hub_unavailable)?.clone(),
+                            )
+                            .ok_or_else(hub_unavailable)?,
+                        );
+                    }
+                    self.subscription = Some(sub);
+                    let snapshot = spil_protocol::StateSnapshot {
+                        stream: params.stream,
+                        seq: 0,
+                        entries: Default::default(),
+                    };
+                    let response = methods::respond::<StateSnapshotMethod>(request.id, &snapshot)
+                        .map_err(encoding)?;
+                    let mut messages = vec![Message::Response(response)];
+                    messages.extend(self.changed(crate::layout::Change::Reset).await?);
+                    return Ok(messages);
+                }
                 let sub = match (surface.pc(), params.stream.as_str()) {
                     (true, "pc") => {
                         self.hub
@@ -250,12 +283,21 @@ impl Session {
             .try_into()
             .map_err(|_| ErrorObject::invalid_params("declare one surface"))?;
         let surface = Surface::new(layout)?;
+        if surface.configured() && (self.device.is_none() || self.hub.config.is_none()) {
+            return Err(ErrorObject::new(
+                code::FORBIDDEN,
+                "configured deck is disabled",
+            ));
+        }
         if surface.pc() && self.hub.pc.is_none() {
             return Err(ErrorObject::new(code::FORBIDDEN, "PC deck is disabled"));
         }
         let (node_id, scopes) = if let Some(device) = &self.device {
             let profile = if surface.pc() { "pc" } else { "studio" };
-            if !device.profiles.is_empty() && !device.profiles.iter().any(|id| id == profile) {
+            if !surface.configured()
+                && !device.profiles.is_empty()
+                && !device.profiles.iter().any(|id| id == profile)
+            {
                 return Err(ErrorObject::new(code::FORBIDDEN, "profile unavailable"));
             }
             self.hub
@@ -286,6 +328,34 @@ impl Session {
         let (Some(surface), Some(sub)) = (&mut self.surface, &self.subscription) else {
             return Ok(messages);
         };
+        if let Some(layout) = &mut self.layout {
+            match notification.method.as_str() {
+                InputEventNotification::NAME => {
+                    if let Ok(input) =
+                        methods::notification_params::<InputEventNotification>(&notification)
+                        && let Some(index) = surface.input(input)
+                    {
+                        layout.press(&self.hub, index).await;
+                    }
+                }
+                methods::LayoutSelection::NAME => {
+                    if let Ok(selection) =
+                        methods::notification_params::<methods::LayoutSelection>(&notification)
+                    {
+                        return self.changed(crate::layout::Change::Select(selection)).await;
+                    }
+                }
+                SurfaceUpdate::NAME => {
+                    if let Ok(next) = methods::notification_params::<SurfaceUpdate>(&notification)
+                        && surface.update(next)
+                    {
+                        return self.changed(crate::layout::Change::Reset).await;
+                    }
+                }
+                _ => {}
+            }
+            return Ok(messages);
+        }
         match notification.method.as_str() {
             InputEventNotification::NAME => {
                 if let Ok(input) =
@@ -313,7 +383,38 @@ impl Session {
         Ok(messages)
     }
 
-    fn reflect(&mut self, event: Arc<Event>) -> Output {
+    async fn changed(&mut self, change: crate::layout::Change) -> Output {
+        let layout = self.layout.as_mut().ok_or_else(hub_unavailable)?;
+        let surface = self.surface.as_mut().ok_or_else(hub_unavailable)?;
+        let sub = self.subscription.as_ref().ok_or_else(hub_unavailable)?;
+        let update = layout.refresh(&self.hub, &sub.snapshot, change).await;
+        if update.reset {
+            surface.reset();
+        } else if update.cancel {
+            surface.cancel_presses();
+        }
+        let mut messages = Vec::new();
+        if let Some(info) = update.info {
+            messages.push(notify::<methods::LayoutChanged>(&info)?);
+        }
+        if let Some(diff) =
+            surface.render(|index, _, _| layout.control(index), &sub.snapshot, None)?
+        {
+            messages.push(notify::<RenderDiffNotification>(&diff)?);
+        }
+        Ok(messages)
+    }
+
+    async fn reflect(&mut self, event: Arc<Event>) -> Output {
+        if self.layout.is_some() {
+            if event.delta.is_none() {
+                return Ok(vec![]);
+            }
+            if let Some(sub) = &mut self.subscription {
+                sub.snapshot = event.snapshot.clone();
+            }
+            return self.changed(crate::layout::Change::State).await;
+        }
         let mut messages = Vec::new();
         let pc = self.surface.as_ref().is_some_and(Surface::pc);
         let activity = if let Some((index, lifecycle)) = &event.action

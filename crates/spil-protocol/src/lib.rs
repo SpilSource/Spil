@@ -61,6 +61,8 @@ pub fn export_typescript(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> 
     CatalogQuery::export_all(cfg)?;
     CatalogPage::export_all(cfg)?;
     SurfaceDecl::export_all(cfg)?;
+    methods::LayoutInfo::export_all(cfg)?;
+    methods::LayoutSelect::export_all(cfg)?;
     Capabilities::export_all(cfg)?;
     Ok(())
 }

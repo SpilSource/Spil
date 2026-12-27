@@ -1,7 +1,8 @@
 # Spil
 
-Spil is a self-hosted control deck for browsers and PCs. **Milestone 5** adds
-a [tablet editor](docs/editor.md) and [Git-backed YAML configuration](docs/config-cli.md). The default is
+Spil is a self-hosted control deck for browsers and PCs. **Milestone 6** adds
+[pages, profiles and automatic switching](docs/profiles.md) to the
+[tablet editor](docs/editor.md) and [Git-backed configuration](docs/config-cli.md). The default is
 a working Studio demo: 12 touch controls backed by a mock connector. Open two
 tabs and press **Microphone** in one to see both change. The demo simulates
 equipment; it doesn't access your real microphone, camera, or apps.
@@ -39,6 +40,8 @@ or use the [asset CLI](docs/assets-cli.md) on the hub.
 Choose **Deck editor** to create reusable controls, preview a page and review
 the diff. **Test saved button** runs its configured actions. **Undo** restores
 the previous configuration in a new commit.
+Create a profile with a home page and open **Pages** (`/?deck=layout`).
+Navigation and automatic switching are independent on each tablet.
 
 Open [the health endpoint](http://127.0.0.1:7420/api/health) to see
 `"status": "ok"` and the hub and protocol versions. The hub also serves its

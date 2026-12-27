@@ -20,7 +20,12 @@
   let kind = $state('browser');
   let name = $state('');
   let editing = $state(initial?.scopes.includes('surface:edit') ?? false);
-  let profiles = $state([...(initial?.profiles ?? [])]);
+  const preset = (id: string) => ['studio', 'pc', 'audio'].includes(id);
+  let presets = $state(initial?.profiles.filter(preset) ?? []);
+  let profileIds = $state(initial?.profiles.filter((id) => !preset(id)).join(', ') ?? '');
+  const profiles = $derived([
+    ...new Set([...presets, ...profileIds.split(/[\s,]+/).filter(Boolean)]),
+  ]);
   let buttonIds = $state(initial?.buttons.join(', ') ?? '');
   let busy = $state(false);
   let error = $state('');
@@ -66,6 +71,10 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (busy) return;
+    if (mode !== 'revoke' && kind === 'browser' && profileIds.trim() && !profiles.length) {
+      error = 'Enter profile IDs or clear the field for all profiles.';
+      return;
+    }
     if (mode !== 'revoke' && kind === 'browser' && buttonIds.trim() && !buttons.length) {
       error = 'Enter button IDs or clear the field for all buttons.';
       return;
@@ -179,10 +188,19 @@
           <fieldset>
             <legend>Profiles</legend>
             <div class="row">
-              <label><input type="checkbox" value="studio" bind:group={profiles} />Studio</label>
-              <label><input type="checkbox" value="pc" bind:group={profiles} />PC</label>
-              <label><input type="checkbox" value="audio" bind:group={profiles} />Soundboard</label>
+              <label><input type="checkbox" value="studio" bind:group={presets} />Studio</label>
+              <label><input type="checkbox" value="pc" bind:group={presets} />PC</label>
+              <label><input type="checkbox" value="audio" bind:group={presets} />Soundboard</label>
             </div>
+            <label>
+              Custom profile IDs<input
+                bind:value={profileIds}
+                autocapitalize="off"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="desk, gaming"
+              />
+            </label>
             <p>
               {profiles.length
                 ? 'Only selected profiles are allowed.'

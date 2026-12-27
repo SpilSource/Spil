@@ -18,7 +18,12 @@ pub(super) struct Surface {
 impl Surface {
     pub(super) fn new(mut layout: SurfaceDecl) -> Result<Self, ErrorObject> {
         // Bound the pairwise overlap check and the size of the first render.
-        if !(1..=128).contains(&layout.controls.len())
+        let capacity = if layout.kind == "web-layout" {
+            512
+        } else {
+            128
+        };
+        if !(1..=capacity).contains(&layout.controls.len())
             || layout.id.as_str().is_empty()
             || layout.id.as_str().len() > 128
             || layout.display != DisplayTier::Rich
@@ -58,6 +63,10 @@ impl Surface {
 
     pub(super) fn pc(&self) -> bool {
         self.layout.kind == "web-pc"
+    }
+
+    pub(super) fn configured(&self) -> bool {
+        self.layout.kind == "web-layout"
     }
 
     pub(super) fn reset(&mut self) {

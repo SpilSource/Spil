@@ -6,6 +6,8 @@ import type { CatalogQuery } from "./CatalogQuery";
 import type { ConnectorEvent } from "./ConnectorEvent";
 import type { Hello } from "./Hello";
 import type { InputEvent } from "./InputEvent";
+import type { LayoutInfo } from "./LayoutInfo";
+import type { LayoutSelect } from "./LayoutSelect";
 import type { RenderDiff } from "./RenderDiff";
 import type { SnapshotRequest } from "./SnapshotRequest";
 import type { StateDelta } from "./StateDelta";
@@ -27,4 +29,6 @@ export type NotificationMethods = {
   "render.diff": { params: RenderDiff };
   "event.emit": { params: ConnectorEvent };
   "surface.update": { params: SurfaceDecl };
+  "layout.changed": { params: LayoutInfo };
+  "layout.select": { params: LayoutSelect };
 };

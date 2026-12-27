@@ -1,5 +1,4 @@
 //! A single configuration writer shared by the watcher and authenticated editor.
-mod execute;
 mod watch;
 
 use crate::{AppState, security::HttpResult};
@@ -25,6 +24,7 @@ const INTERNAL: StatusCode = StatusCode::INTERNAL_SERVER_ERROR;
 
 #[derive(Debug)]
 pub(crate) struct Editor {
+    pub(crate) scheduler: crate::layout::Scheduler,
     data: Mutex<Data>,
     pub(crate) active: tokio::sync::watch::Sender<Arc<Revision>>,
 }
@@ -87,6 +87,7 @@ impl AppState {
     pub fn with_config(mut self, root: &Path, private: &Path) -> Result<Self, Error> {
         let ws = Workspace::open(root, private)?;
         let editor = Arc::new(Editor {
+            scheduler: Default::default(),
             data: Mutex::new(Data { ws, error: None }),
             active: tokio::sync::watch::Sender::new(Arc::default()),
         });
@@ -184,14 +185,33 @@ async fn describe(hub: &AppState) -> HttpResult<Json<ConfigView>> {
         title: None,
         ty: StateType::Bool,
     }));
-    if let Some(pc) = &hub.pc
-        && let Some(catalog) = pc.catalog().await
-    {
-        view.actions.insert("pc".into(), catalog.actions);
-        view.keys.extend(catalog.state.into_iter().map(|mut field| {
-            field.key = format!("pc.{}", field.key);
-            field
-        }));
+    if let Some(pc) = &hub.pc {
+        for (group, catalog) in pc.catalogs(&view.config).await {
+            if !catalog.actions.is_empty() {
+                view.actions.insert(group.clone(), catalog.actions);
+            }
+            // These are the fields projected by the hub, including while a PC is offline.
+            for (name, ty) in [
+                ("os", StateType::String),
+                ("focused_app", StateType::String),
+                ("machine", StateType::String),
+                ("muted", StateType::Bool),
+                (
+                    "volume",
+                    StateType::Number {
+                        min: Some(0.),
+                        max: Some(1.),
+                        unit: None,
+                    },
+                ),
+            ] {
+                view.keys.push(StateKeyDecl {
+                    key: format!("{group}.{name}"),
+                    title: None,
+                    ty,
+                });
+            }
+        }
     }
     Ok(Json(view))
 }
@@ -261,6 +281,6 @@ async fn test(
     security
         .audit(&format!("config_test:{}", input.id), &actor)
         .await?;
-    execute::run(&hub, &revision.id, button).await?;
+    crate::layout::test(&hub, &revision, button).await?;
     Ok(StatusCode::NO_CONTENT)
 }

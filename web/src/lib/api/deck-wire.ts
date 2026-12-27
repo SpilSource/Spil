@@ -1,6 +1,7 @@
 import type {
   Activity,
   ControlRender,
+  LayoutInfo,
   RenderDiff,
   Scope,
   StateDelta,
@@ -51,8 +52,90 @@ export function isSnapshot(value: unknown, stream: StreamId): value is StateSnap
     isObject(value) &&
     value.stream === stream &&
     isSequence(value.seq) &&
-    validEntries(value.entries)
+    (stream === 'layout'
+      ? isObject(value.entries) && Object.keys(value.entries).length === 0
+      : validEntries(value.entries))
   );
+}
+
+// Page and dock each fit one 16×16 grid; their controls are packed consecutively.
+const gridLimit = 16;
+export const layoutGrid = { cols: gridLimit, rows: 2 * gridLimit };
+
+function isLayoutId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= 128 &&
+    /^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$/.test(value)
+  );
+}
+
+function isDimension(value: unknown): value is number {
+  return isSequence(value) && value <= gridLimit;
+}
+
+export function readLayout(value: unknown): LayoutInfo | undefined {
+  if (!isObject(value)) return;
+  const {
+    profile,
+    profiles,
+    page,
+    title,
+    pending,
+    pinned,
+    auto,
+    defer,
+    cols,
+    rows,
+    dock_cols,
+    dock_rows,
+    can_back,
+  } = value;
+  if (
+    !Array.isArray(profiles) ||
+    !profiles.every(isLayoutId) ||
+    new Set(profiles).size !== profiles.length ||
+    typeof title !== 'string' ||
+    typeof pinned !== 'boolean' ||
+    typeof auto !== 'boolean' ||
+    typeof defer !== 'boolean' ||
+    typeof can_back !== 'boolean' ||
+    !(pending === null || (isLayoutId(pending) && profiles.includes(pending))) ||
+    !isDimension(cols) ||
+    !isDimension(rows) ||
+    !isDimension(dock_cols) ||
+    !isDimension(dock_rows) ||
+    (dock_cols === 0) !== (dock_rows === 0)
+  )
+    return;
+  if (profile === '') {
+    if (page !== '' || cols || rows || dock_cols || dock_rows || pinned || pending || can_back)
+      return;
+  } else if (
+    !isLayoutId(profile) ||
+    !profiles.includes(profile) ||
+    !isLayoutId(page) ||
+    !cols ||
+    !rows
+  )
+    return;
+  const info: LayoutInfo = {
+    profile,
+    profiles,
+    page,
+    title,
+    pending,
+    pinned,
+    auto,
+    defer,
+    cols,
+    rows,
+    dock_cols,
+    dock_rows,
+    can_back,
+  };
+  if (Object.keys(value).length !== Object.keys(info).length) return;
+  return info;
 }
 
 export function isDelta(value: unknown): value is StateDelta {

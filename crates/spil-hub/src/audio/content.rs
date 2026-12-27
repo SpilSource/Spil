@@ -144,19 +144,22 @@ async fn agent_assets(hub: &AppState, peer: &TlsPeer) -> HttpResult<BTreeSet<Ass
         .collect();
     if let Some(editor) = &hub.config {
         let revision = editor.active.borrow();
-        for button in revision.config.buttons.values() {
-            for step in button.all_steps() {
-                if let spil_model::button::ActionStep::Invoke(call) = step
-                    && call.connector.as_str() == "pc"
-                    && call.action == "audio.play"
-                    && let Some(hash) = call
-                        .params
-                        .get("sound")
-                        .and_then(|v| v["asset"].as_str())
-                        .and_then(|s| s.parse::<AssetHash>().ok())
-                {
-                    hashes.insert(hash);
-                }
+        for (_, call) in revision.config.invocations() {
+            let group = call.connector.as_str();
+            if (group == "pc"
+                || revision
+                    .config
+                    .machines
+                    .values()
+                    .any(|g| g.id.as_str() == group && g.members.contains(&lease.device.name)))
+                && call.action == "audio.play"
+                && let Some(hash) = call
+                    .params
+                    .get("sound")
+                    .and_then(|v| v["asset"].as_str())
+                    .and_then(|s| s.parse::<AssetHash>().ok())
+            {
+                hashes.insert(hash);
             }
         }
     }
@@ -218,6 +221,9 @@ async fn serve(
     } else {
         let device = security.browser(&headers).await?.device;
         if !device.can_edit()
+            && !hub.config.as_ref().is_some_and(|editor| {
+                crate::layout::can_view_icon(&editor.active.borrow().config, &device, hash)
+            })
             && !audio.state.read().await.pads.iter().any(|pad| {
                 visible(&device, pad)
                     && (pad.sound == hash
