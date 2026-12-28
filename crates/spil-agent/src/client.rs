@@ -1,4 +1,5 @@
 mod assets;
+mod obs;
 mod pair;
 mod session;
 
@@ -85,13 +86,19 @@ const MAX_ACTIONS: usize = 4;
 
 // Keep limits across connections: dropping a session cannot stop a blocking OS call.
 struct Workers {
+    obs: Option<obs::Local>,
     agent: Agent,
     assets: Option<Arc<Assets>>,
     actions: Arc<Semaphore>,
     poll: Arc<Semaphore>,
 }
 
-pub(crate) async fn run(agent: Agent, hub: Connection, machine: String) -> Result<()> {
+pub(crate) async fn run(
+    agent: Agent,
+    hub: Connection,
+    machine: String,
+    obs: Option<SocketAddr>,
+) -> Result<()> {
     let core = agent.clone();
     let mut capabilities = spawn_blocking(move || {
         core.set_status(TrayStatus::Offline);
@@ -105,6 +112,7 @@ pub(crate) async fn run(agent: Agent, hub: Connection, machine: String) -> Resul
             None
         }
     };
+    let obs = obs.map(|address| obs::Local::start(address, &mut capabilities));
     let hello = Hello {
         role: Role::Agent,
         kind: machine,
@@ -114,6 +122,7 @@ pub(crate) async fn run(agent: Agent, hub: Connection, machine: String) -> Resul
         credential: Some(hub.credential()),
     };
     let workers = Workers {
+        obs,
         agent: agent.clone(),
         assets,
         actions: Arc::new(Semaphore::new(MAX_ACTIONS)),

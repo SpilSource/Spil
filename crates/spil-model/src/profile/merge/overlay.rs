@@ -86,6 +86,26 @@ struct ButtonOverride {
 }
 
 impl ProfileOverlay {
+    pub(crate) fn state_paths(&self) -> impl Iterator<Item = &spil_protocol::StatePath> {
+        self.buttons.values().flat_map(|button| {
+            let conditions = button
+                .active_when
+                .iter()
+                .flatten()
+                .chain(button.available_when.iter().flatten())
+                .chain(
+                    button
+                        .variants
+                        .iter()
+                        .flatten()
+                        .map(|variant| &variant.when),
+                );
+            conditions
+                .flat_map(Condition::state_paths)
+                .chain(button.label.iter().flatten().flat_map(Label::state_paths))
+        })
+    }
+
     pub fn is_empty(&self) -> bool {
         self.pages.is_empty() && self.buttons.is_empty()
     }

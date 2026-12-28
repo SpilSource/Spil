@@ -177,10 +177,20 @@ fn project(active: Option<(&str, &Peer)>) -> Entries {
     entries.insert(
         "actions".into(),
         active.map_or(StateValue::Unknown, |(_, peer)| {
-            StateValue::Known(json!(peer.actions))
+            let obs = obs_online(peer);
+            StateValue::Known(json!(
+                peer.actions
+                    .iter()
+                    .filter(|a| obs || !a.starts_with("obs."))
+                    .collect::<Vec<_>>()
+            ))
         }),
     );
     entries
+}
+
+fn obs_online(peer: &Peer) -> bool {
+    matches!(peer.entries.as_ref().and_then(|e|e.get("obs.online")),Some(StateValue::Known(v)) if v==true)
 }
 
 impl Registry {
@@ -416,6 +426,7 @@ impl Pc {
                 .filter(|p| {
                     p.entries.is_some()
                         && p.actions.contains(&action.action)
+                        && (!action.action.starts_with("obs.") || obs_online(p))
                         && bindings::known(&snapshot, "machine").is_some_and(|v| v == machine)
                 })
                 .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;

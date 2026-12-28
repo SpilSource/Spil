@@ -122,7 +122,7 @@ async fn paired_prefetch_and_unlisted_live_ranges_are_verified_before_dispatch()
     };
     let agent = Agent::new(fake.platform(), "linux", dir.path().into(), false, false).unwrap();
     let connection = Connection::paired(credentials, dir.path()).unwrap();
-    let task = tokio::spawn(run(agent, connection, "pc".into()));
+    let task = tokio::spawn(run(agent, connection, "pc".into(), None));
     timeout(Duration::from_secs(8), async {
         let mut socket = accept_async(hub.tls().await).await.unwrap();
         let hello = recv(&mut socket).await;

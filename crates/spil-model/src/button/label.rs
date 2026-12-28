@@ -31,6 +31,17 @@ pub struct StateRef {
 }
 
 impl Label {
+    pub(crate) fn state_paths(&self) -> impl Iterator<Item = &StatePath> {
+        let parts: &[LabelPart] = match self {
+            Self::Text(_) => &[],
+            Self::Parts(parts) => parts,
+        };
+        parts.iter().filter_map(|part| match part {
+            LabelPart::State(value) => Some(&value.state),
+            LabelPart::Text(_) => None,
+        })
+    }
+
     /// Renders the label; state that is unknown, absent or `null` shows as `—`.
     pub fn render(&self, state: &(impl StateLookup + ?Sized)) -> String {
         match self {

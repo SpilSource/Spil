@@ -2,6 +2,8 @@
 import type { AppAliases } from "./AppAliases";
 import type { Button } from "./Button";
 import type { ButtonId } from "./ButtonId";
+import type { Connector } from "./Connector";
+import type { ConnectorId } from "./ConnectorId";
 import type { Context } from "./Context";
 import type { ContextId } from "./ContextId";
 import type { MachineGroup } from "./MachineGroup";
@@ -14,4 +16,4 @@ import type { ProfileId } from "./ProfileId";
 /**
  * Everything a Spil hub loads from its config directory, keyed by object id.
  */
-export type Config = { buttons?: { [key in ButtonId]: Button }, pages?: { [key in PageId]: Page }, profiles?: { [key in ProfileId]: Profile }, contexts?: { [key in ContextId]: Context }, machines?: { [key in MachineGroupId]: MachineGroup }, app_aliases?: AppAliases, };
+export type Config = { buttons?: { [key in ButtonId]: Button }, pages?: { [key in PageId]: Page }, profiles?: { [key in ProfileId]: Profile }, contexts?: { [key in ContextId]: Context }, machines?: { [key in MachineGroupId]: MachineGroup }, connectors?: { [key in ConnectorId]: Connector }, app_aliases?: AppAliases, };

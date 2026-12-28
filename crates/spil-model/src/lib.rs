@@ -6,6 +6,7 @@ pub mod asset;
 pub mod button;
 pub mod condition;
 pub mod config;
+pub mod connector;
 pub mod context;
 pub mod id;
 pub mod machine;

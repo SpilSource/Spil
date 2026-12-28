@@ -61,6 +61,31 @@ afterEach(() => {
   request.mockReset();
 });
 
+it('adds catalog keys beyond the first page to the live label picker without editing the draft', async () => {
+  await open({
+    ...saved,
+    config: {
+      ...config,
+      connectors: {
+        ha: { type: 'home_assistant', id: 'ha', url: 'wss://ha.test', token: { secret: 'ha' } },
+      },
+    },
+  });
+  await userEvent.click(screen.getByText('Find connector state'));
+  await enter('Search state', 'kitchen');
+  request.mockResolvedValueOnce(
+    Response.json({ keys: [{ key: 'ha.sensor.kitchen', ty: { type: 'number' } }], total: 1 }),
+  );
+  await click('Search catalog');
+  expect(request.mock.calls.at(-1)?.[0]).toBe(
+    '/api/connectors/catalog?id=ha&query=kitchen&offset=0',
+  );
+  await click('Use ha.sensor.kitchen');
+  expect(button('Plan changes')).toBeDisabled();
+  await click('Add readout');
+  expect(screen.getByLabelText('Label state 2')).toHaveValue('ha.sensor.kitchen');
+});
+
 it('tests a saved button, reviews the draft and applies only the reviewed revision, then undoes', async () => {
   await open();
   expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/?admin');

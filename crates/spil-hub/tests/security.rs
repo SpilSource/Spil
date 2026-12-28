@@ -22,6 +22,7 @@ struct Server {
 
 mod audio;
 mod config;
+mod connectors;
 mod layout;
 mod sources;
 
@@ -247,8 +248,10 @@ async fn certificate_pin_and_machine_are_required_and_revocation_ends_the_socket
     let hello = |name: &str| {
         Message::text(json!({"jsonrpc":"2.0","id":1,"method":"session.hello","params":{
         "kind":name,"node_version":"test","protocol_version":1,"role":"agent","credential":{"type":"client_certificate"},
-        "capabilities":{"actions":[{"id":"audio.play","title":"Play","params_schema":{},"side_effect":"local"}],
-            "state":[{"key":"audio_monitor","ty":{"type":"bool"}},{"key":"audio_mic","ty":{"type":"bool"}},{"key":"cache_bytes","ty":{"type":"number"}}]}
+        "capabilities":{"actions":[{"id":"audio.play","title":"Play","params_schema":{},"side_effect":"local"},
+            {"id":"obs.record","title":"Record","params_schema":{},"side_effect":"local"}],
+            "state":[{"key":"obs.online","ty":{"type":"bool"}},{"key":"obs.streaming","ty":{"type":"bool"}},
+                {"key":"audio_monitor","ty":{"type":"bool"}},{"key":"audio_mic","ty":{"type":"bool"}},{"key":"cache_bytes","ty":{"type":"number"}}]}
     }}).to_string())
     };
     let (mut wrong, _) = client_async(&url, open(identity).await).await.unwrap();
@@ -282,6 +285,8 @@ async fn certificate_pin_and_machine_are_required_and_revocation_ends_the_socket
         .send(Message::text(
             json!({"jsonrpc":"2.0","id":1,"result":{
                 "stream":"desk","seq":0,"entries":{
+                    "obs.online":{"status":"known","value":true},
+                    "obs.streaming":{"status":"known","value":false},
                     "audio_monitor":{"status":"known","value":true},
                     "audio_mic":{"status":"known","value":false},
                     "cache_bytes":{"status":"known","value":1234}
@@ -297,6 +302,15 @@ async fn certificate_pin_and_machine_are_required_and_revocation_ends_the_socket
     let desk = devices.iter().find(|d| d["name"] == "desk").unwrap();
     assert_eq!(desk["version"], "test");
     assert_eq!(desk["cache_bytes"], 1234);
+    let view: Value = hub.get("config", &admin).await.json().await.unwrap();
+    assert_eq!(view["actions"]["obs"][0]["id"], "record");
+    assert!(
+        view["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|key| key["key"] == "obs.streaming")
+    );
     assert_eq!(
         hub.post("audio/test", &admin, json!({"route":"mic"}))
             .send()

@@ -15,6 +15,7 @@ use crate::{AppState, deck::Deck, security::HttpResult};
 pub(super) struct Snapshot {
     pub values: BTreeMap<StatePath, StateValue>,
     groups: BTreeMap<String, (Arc<StateSnapshot>, u64)>,
+    routes: crate::connectors::Routes,
 }
 
 fn mock_index(call: &Invoke) -> Option<usize> {
@@ -35,26 +36,45 @@ impl Snapshot {
             std::iter::once(studio).chain(groups.values().map(|(snap, _)| snap.as_ref()))
         {
             for (name, value) in &snapshot.entries {
+                if snapshot.stream.as_str() == "pc"
+                    && name.starts_with("obs.")
+                    && let Ok(path) = name.parse()
+                {
+                    values.insert(path, value.clone());
+                }
                 if let Ok(key) = format!("{}.{name}", snapshot.stream.as_str()).parse() {
                     values.insert(key, value.clone());
                 }
             }
         }
         navigation::normalize(config, &mut values);
-        Self { values, groups }
+        let routes = hub
+            .config
+            .as_ref()
+            .map(|editor| editor.connectors.snapshot(config, &mut values))
+            .unwrap_or_default();
+        Self {
+            values,
+            groups,
+            routes,
+        }
     }
 
     fn supports(&self, call: &Invoke) -> bool {
         if call.connector.as_str() == "mock" {
             return mock_index(call).is_some();
         }
-        let Some((state, _)) = self.groups.get(call.connector.as_str()) else {
+        if self.routes.supports(call.connector.as_str(), &call.action) {
+            return true;
+        }
+        let (group, action) = machine_call(call);
+        let Some((state, _)) = self.groups.get(group) else {
             return false;
         };
         let Some(StateValue::Known(Value::Array(actions))) = state.entries.get("actions") else {
             return false;
         };
-        actions.iter().any(|a| a.as_str() == Some(&call.action))
+        actions.iter().any(|a| a.as_str() == Some(action.as_ref()))
     }
 
     pub(super) fn steps<'a>(&self, button: &'a Button) -> Option<&'a [ActionStep]> {
@@ -90,24 +110,36 @@ impl Snapshot {
             let index = mock_index(call).ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
             return hub.toggle(index).await.then_some(()).ok_or(OFFLINE);
         }
+        let (group, name) = machine_call(call);
+        let action = ActionInvoke {
+            invocation: uuid::Uuid::new_v4().to_string().into(),
+            action: name.into_owned(),
+            params: Value::Object(call.params.clone().into_iter().collect()),
+        };
+        if config.connectors.contains_key(&call.connector) {
+            return self.routes.invoke(hub, &call.connector, action).await;
+        }
         let pc = hub.pc.as_ref().ok_or(OFFLINE)?;
-        let (snapshot, selection) = self.groups.get(id).ok_or(OFFLINE)?;
+        let (snapshot, selection) = self.groups.get(group).ok_or(OFFLINE)?;
         let Some(StateValue::Known(Value::String(machine))) = snapshot.entries.get("machine")
         else {
             return Err(OFFLINE);
         };
-        let action = ActionInvoke {
-            invocation: uuid::Uuid::new_v4().to_string().into(),
-            action: call.action.clone(),
-            params: Value::Object(call.params.clone().into_iter().collect()),
-        };
         if pc
-            .invoke_group(id, config, machine, *selection, action)
+            .invoke_group(group, config, machine, *selection, action)
             .await?
             != ActionPhase::Done
         {
             return Err(StatusCode::BAD_GATEWAY);
         }
         Ok(())
+    }
+}
+
+fn machine_call(call: &Invoke) -> (&str, std::borrow::Cow<'_, str>) {
+    if call.connector.as_str() == "obs" {
+        ("pc", format!("obs.{}", call.action).into())
+    } else {
+        (call.connector.as_str(), call.action.as_str().into())
     }
 }

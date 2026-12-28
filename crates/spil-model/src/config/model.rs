@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::button::{ActionStep, Button, Invoke};
+use crate::connector::Connector;
 use crate::context::Context;
-use crate::id::{ButtonId, ContextId, MachineGroupId, PageId, ProfileId};
+use crate::id::{ButtonId, ConnectorId, ContextId, MachineGroupId, PageId, ProfileId};
 use crate::machine::{AppAliases, MachineGroup};
 use crate::page::Page;
 use crate::profile::Profile;
@@ -30,12 +31,36 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(optional, as = "Option<BTreeMap<MachineGroupId, MachineGroup>>")]
     pub machines: BTreeMap<MachineGroupId, MachineGroup>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<BTreeMap<ConnectorId, Connector>>")]
+    pub connectors: BTreeMap<ConnectorId, Connector>,
     #[serde(default, skip_serializing_if = "AppAliases::is_empty")]
     #[ts(optional, as = "Option<AppAliases>")]
     pub app_aliases: AppAliases,
 }
 
 impl Config {
+    /// State needed for rendering, variant selection and context switching.
+    pub fn state_paths(&self) -> impl Iterator<Item = &spil_protocol::StatePath> {
+        self.contexts
+            .values()
+            .flat_map(|c| c.when.state_paths())
+            .chain(self.buttons.values().flat_map(|button| {
+                button
+                    .active_when
+                    .iter()
+                    .chain(&button.available_when)
+                    .chain(button.variants.iter().map(|variant| &variant.when))
+                    .flat_map(|condition| condition.state_paths())
+                    .chain(button.label.iter().flat_map(|label| label.state_paths()))
+            }))
+            .chain(
+                self.profiles
+                    .values()
+                    .flat_map(|p| p.overrides.state_paths()),
+            )
+    }
+
     /// Include replacement steps even when no current context selects the profile.
     pub fn invocations(&self) -> impl Iterator<Item = (&ButtonId, &Invoke)> {
         self.buttons

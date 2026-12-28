@@ -12,6 +12,21 @@ pub(super) struct Availability {
 }
 
 impl Registry {
+    // OBS names are private to configured layouts, not the legacy PC stream.
+    fn layout_snapshot(&self, group: &MachineGroup) -> (Arc<StateSnapshot>, u64) {
+        let (mut snapshot, selection) = self.snapshot_for(group);
+        if let Some((_, peer)) = self.select(group).0
+            && let Some(entries) = &peer.entries
+        {
+            for (key, value) in entries.iter().filter(|(k, _)| k.starts_with("obs.")) {
+                Arc::make_mut(&mut snapshot)
+                    .entries
+                    .insert(key.clone(), value.clone());
+            }
+        }
+        (snapshot, selection)
+    }
+
     pub(super) fn refresh_groups(&mut self) {
         let seq = *self.changes.borrow() + 1;
         // The socket removes peers before refresh. Keep readiness history for
@@ -67,13 +82,13 @@ impl Pc {
         config: &Config,
     ) -> BTreeMap<String, (Arc<StateSnapshot>, u64)> {
         let registry = self.registry.lock().await;
-        let mut groups = BTreeMap::from([("pc".into(), registry.snapshot_for(&self.group))]);
+        let mut groups = BTreeMap::from([("pc".into(), registry.layout_snapshot(&self.group))]);
         for group in config
             .machines
             .values()
-            .filter(|g| !matches!(g.id.as_str(), "mock" | "pc"))
+            .filter(|g| !matches!(g.id.as_str(), "mock" | "pc" | "obs"))
         {
-            groups.insert(group.id.to_string(), registry.snapshot_for(group));
+            groups.insert(group.id.to_string(), registry.layout_snapshot(group));
         }
         groups
     }

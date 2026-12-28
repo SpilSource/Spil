@@ -115,6 +115,36 @@ async function add(kind: string) {
   await userEvent.click(button('Add step'));
 }
 
+it('edits open JSON objects structurally without applying broken intermediate values', async () => {
+  const change = vi.fn();
+  const send: ActionDecl = {
+    id: 'send',
+    title: 'Send',
+    side_effect: 'network',
+    params_schema: {
+      type: 'object',
+      properties: { headers: { type: 'object', additionalProperties: true }, body: {} },
+    },
+  };
+  render(ActionBuilder, {
+    value: [{ connector: 'bell', action: 'send' }],
+    actions: { bell: [send] },
+    pages: [],
+    change,
+  });
+  await input('Headers (JSON)', '{');
+  expect(screen.getByRole('alert')).toHaveTextContent('JSON');
+  expect(change).not.toHaveBeenCalled();
+  await input('Headers (JSON)', '{"X-Key":{"secret":"door"}}');
+  expect(change).toHaveBeenLastCalledWith([
+    { connector: 'bell', action: 'send', params: { headers: { 'X-Key': { secret: 'door' } } } },
+  ]);
+  await input('Body (JSON)', '{"light":false}');
+  expect(change).toHaveBeenLastCalledWith([
+    { connector: 'bell', action: 'send', params: { body: { light: false } } },
+  ]);
+});
+
 it('adds, moves and removes ordered steps with numeric delays and page choices', async () => {
   const initial: ActionStep[] = ['home'];
   const change = open(initial);

@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::{Serialize, de::DeserializeOwned};
 use spil_model::{
-    button::Button, config::Config, context::Context, machine::MachineGroup, page::Page,
-    profile::Profile,
+    button::Button, config::Config, connector::Connector, context::Context, machine::MachineGroup,
+    page::Page, profile::Profile,
 };
 
 use crate::{Budget, Error, Files, tree};
@@ -77,6 +77,11 @@ pub fn parse(files: &Files) -> Result<Config, Error> {
                 sources.record("profiles", profile.id.as_str(), path.clone())?;
                 config.profiles.insert(profile.id.clone(), profile);
             }
+            "connectors" => {
+                let connector: Connector = decode(path, data)?;
+                sources.record("connectors", connector.id().as_str(), path.clone())?;
+                config.connectors.insert(connector.id().clone(), connector);
+            }
             "contexts.yaml" => {
                 for (i, context) in decode::<Vec<Context>>(path, data)?.into_iter().enumerate() {
                     sources.record("contexts", context.id.as_str(), format!("{path}[{i}]"))?;
@@ -112,6 +117,9 @@ pub fn canonical(config: &Config) -> Result<Files, Error> {
     }
     for (id, profile) in &config.profiles {
         output.add(format!("profiles/{id}.yaml"), "profile", profile)?;
+    }
+    for (id, connector) in &config.connectors {
+        output.add(format!("connectors/{id}.yaml"), "connector", connector)?;
     }
     if !config.contexts.is_empty() {
         output.add(

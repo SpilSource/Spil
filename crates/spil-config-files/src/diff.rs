@@ -33,6 +33,11 @@ fn present<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Value>, D::Error> 
 /// Compare by ID even for the first addition or last removal of a collection.
 /// Within an object compare fields recursively and ordered lists by index.
 pub fn diff(before: &Config, after: &Config) -> Vec<Change> {
+    // Invalid drafts can contain literal credentials in URLs or action parameters.
+    // Surface the validation errors first, before exposing any of those values.
+    if before.validate_connectors().is_err() || after.validate_connectors().is_err() {
+        return Vec::new();
+    }
     let mut changes = Vec::new();
     let before = json!(before);
     let after = json!(after);
@@ -40,6 +45,7 @@ pub fn diff(before: &Config, after: &Config) -> Vec<Change> {
     for kind in [
         "app_aliases",
         "buttons",
+        "connectors",
         "contexts",
         "machines",
         "pages",

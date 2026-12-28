@@ -163,9 +163,12 @@ impl Agent {
         move || prepared?.execute(None)
     }
 
-    pub fn prepare_action(&self, action: ActionInvoke) -> Result<PreparedAction, AgentError> {
-        let received = Instant::now();
-        let id = action.invocation.as_str();
+    /// Share the invocation namespace between agent-core and agent-local connectors.
+    pub fn reserve_invocation(
+        &self,
+        invocation: &spil_protocol::InvocationId,
+    ) -> Result<(), AgentError> {
+        let id = invocation.as_str();
         if id.is_empty() || id.len() > 256 {
             return Err(AgentError::Invalid);
         }
@@ -184,13 +187,21 @@ impl Agent {
                 return Err(AgentError::Duplicate);
             }
         }
-        if self.shutdown_requested()
-            || !self
-                .0
-                .capabilities
-                .actions
-                .iter()
-                .any(|a| a.id == action.action)
+        if self.shutdown_requested() {
+            return Err(AgentError::Unavailable);
+        }
+        Ok(())
+    }
+
+    pub fn prepare_action(&self, action: ActionInvoke) -> Result<PreparedAction, AgentError> {
+        let received = Instant::now();
+        self.reserve_invocation(&action.invocation)?;
+        if !self
+            .0
+            .capabilities
+            .actions
+            .iter()
+            .any(|a| a.id == action.action)
         {
             return Err(AgentError::Unavailable);
         }

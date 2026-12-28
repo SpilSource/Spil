@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 spil-agent-core.workspace = true
+spil-connectors.workspace = true
 spil-discovery.workspace = true
 spil-pair.workspace = true
 spil-pki.workspace = true

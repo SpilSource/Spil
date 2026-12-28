@@ -41,6 +41,7 @@ fn read_only_managed_files_verbatim_even_before_they_parse() {
         ("buttons/studio/a.yml", "# not yet valid\r\n"),
         ("pages/b.yaml", "id: x"),
         ("profiles/a/b/c.json", "{"),
+        ("connectors/a.yml", "type:"),
         ("contexts.yaml", "[]"),
         ("machines.yaml", "[]"),
         ("app-aliases.yaml", "{}"),
@@ -56,7 +57,7 @@ fn read_only_managed_files_verbatim_even_before_they_parse() {
         "buttons/.git/file.json",
         "pages/.drafts/a.yml",
         "buttons/.scratch.yaml",
-        "connectors/a.yml",
+        "connectors/.private.yml",
         "assets.lock.yaml",
         "machines.json",
     ] {
@@ -74,6 +75,7 @@ fn links_are_rejected_at_each_level_even_when_the_target_is_inside() {
         "spil.d/buttons",
         "spil.d/pages/sub",
         "spil.d/profiles/x.yaml",
+        "spil.d/connectors/ha.yaml",
         "spil.d/contexts.yaml",
     ] {
         let temp = tempdir().unwrap();
@@ -161,6 +163,14 @@ fn yaml_and_json_load_by_id_and_round_trip_as_canonical_yaml() {
         ),
         ("profiles/desktop.yaml", "id: studio\nhome: main"),
         (
+            "connectors/home/local.json",
+            r#"{"type":"home_assistant","id":"ha","url":"ws://home.local:8123/api/websocket","token":{"secret":"ha_token"}}"#,
+        ),
+        (
+            "connectors/wake.yml",
+            "type: wake_on_lan\nid: wol\nmembers:\n  desk: {mac: '00:11:22:33:44:55', destination: '192.168.1.255:9'}",
+        ),
+        (
             "contexts.yaml",
             "- {id: z, profile: studio, when: {state: a.b, eq: false}}\n- {id: a, profile: studio, when: {state: a.b, eq: true}}\n",
         ),
@@ -177,6 +187,8 @@ fn yaml_and_json_load_by_id_and_round_trip_as_canonical_yaml() {
         ("app-aliases.yaml", "../schemas/app-aliases"),
         ("buttons/a.yaml", "../../schemas/button"),
         ("buttons/tpl.horn.yaml", "../../schemas/button"),
+        ("connectors/ha.yaml", "../../schemas/connector"),
+        ("connectors/wol.yaml", "../../schemas/connector"),
         ("contexts.yaml", "../schemas/contexts"),
         ("machines.yaml", "../schemas/machines"),
         ("pages/main.yaml", "../../schemas/page"),
@@ -289,6 +301,20 @@ fn reports_both_origins_for_duplicate_ids_including_lists() {
     for (input, first, second) in [
         (
             files(&[
+                (
+                    "connectors/1.yml",
+                    "type: external\nid: x\ntoken: {secret: ext}",
+                ),
+                (
+                    "connectors/2.yml",
+                    "type: webhook\nid: x\nurl: https://example.com",
+                ),
+            ]),
+            "connectors/1.yml",
+            "connectors/2.yml",
+        ),
+        (
+            files(&[
                 ("buttons/1.json", r#"{"id":"x"}"#),
                 ("buttons/sub/2.yml", "id: x"),
             ]),
@@ -317,6 +343,70 @@ fn reports_both_origins_for_duplicate_ids_including_lists() {
             assert!(error.contains(needle), "{error}");
         }
     }
+}
+
+#[test]
+fn connector_diagnostics_keep_the_source_but_omit_credentials() {
+    for (name, data) in [
+        (
+            "connectors/auth.yml",
+            "type: external\nid: x\ntoken: do-not-print",
+        ),
+        (
+            "connectors/auth.json",
+            r#"{"type":"external","id":"x","token":"do-not-print"}"#,
+        ),
+        (
+            "connectors/url.yml",
+            "type: webhook\nid: x\nurl: https://do-not-print@host",
+        ),
+    ] {
+        let error = parse(&files(&[(name, data)])).unwrap_err();
+        assert!(error.to_string().contains(name));
+        assert!(!format!("{error} {error:?}").contains("do-not-print"));
+    }
+}
+
+#[test]
+fn plan_changes_never_echo_invalid_connector_credentials() {
+    for draft in [
+        json!({"connectors":{"hook":{"type":"webhook","id":"hook","url":"https://host/?key=do-not-print"}}}),
+        json!({
+            "connectors":{"hook":{"type":"webhook","id":"hook","url":"https://host"}},
+            "buttons":{"go":{"id":"go","actions":[{"connector":"hook","action":"send","params":{"headers":{"Authorization":"do-not-print"}}}]}}
+        }),
+    ] {
+        let invalid = config(draft);
+        for changes in [
+            diff(&Config::default(), &invalid),
+            diff(&invalid, &Config::default()),
+        ] {
+            assert!(!format!("{changes:?}").contains("do-not-print"));
+        }
+    }
+}
+
+#[test]
+fn connector_diff_tracks_additions_and_reference_changes_by_id() {
+    let hooks = |name| {
+        parse(&files(&[(
+            "connectors/notify.yml",
+            &format!(
+                "type: webhook\nid: hook\nurl: https://host/post\nsecrets: [{{secret: {name}}}]"
+            ),
+        )]))
+        .unwrap()
+    };
+    let old = hooks("before");
+    assert_eq!(diff(&Config::default(), &old)[0].path, "/connectors/hook");
+    assert_eq!(
+        diff(&old, &hooks("after")),
+        [Change {
+            path: "/connectors/hook/secrets/0/secret".into(),
+            before: Some(json!("before")),
+            after: Some(json!("after")),
+        }]
+    );
 }
 
 #[test]

@@ -45,7 +45,7 @@ fn config(path: &str) -> bool {
             "contexts.yaml" | "machines.yaml" | "app-aliases.yaml" | LOCK
         );
     };
-    matches!(collection, "buttons" | "pages" | "profiles")
+    matches!(collection, "buttons" | "pages" | "profiles" | "connectors")
         && matches!(rest.rsplit_once('.'), Some((_, "yaml" | "yml" | "json")))
         && rest.split('/').all(|part| {
             !part.is_empty()

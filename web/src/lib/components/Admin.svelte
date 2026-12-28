@@ -4,6 +4,7 @@
   import type { DeviceInfo, SessionInfo } from '$lib/gen';
   import Brand from './Brand.svelte';
   import AssetSources from './AssetSources.svelte';
+  import ConnectorPanel from './connectors/ConnectorPanel.svelte';
   import DeviceDialog from './DeviceDialog.svelte';
 
   let { session, exit }: { session: SessionInfo; exit: Snippet } = $props();
@@ -134,6 +135,9 @@
     </details>
   {/if}
   <AssetSources />
+  {#if session.secured && !session.insecure}
+    <ConnectorPanel />
+  {/if}
   <div class="devices" aria-busy={loading}>
     {#each list as device (device.id)}
       {@const agent = device.scopes.includes('agent')}

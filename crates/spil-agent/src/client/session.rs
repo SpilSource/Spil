@@ -19,7 +19,7 @@ use tokio::{
 
 use super::{Assets, Socket, Workers, receive, send};
 
-type Entries = BTreeMap<String, StateValue>;
+pub(super) type Entries = BTreeMap<String, StateValue>;
 
 struct Session<'a> {
     workers: &'a Workers,
@@ -110,7 +110,10 @@ impl Session<'_> {
         }
     }
 
-    async fn publish(&mut self, socket: &mut Socket, entries: Entries) -> Result<()> {
+    async fn publish(&mut self, socket: &mut Socket, mut entries: Entries) -> Result<()> {
+        if let Some(obs) = &self.workers.obs {
+            obs.extend(&mut entries)
+        }
         let changed = self.snapshot.entries != entries;
         if self.subscribed && changed {
             ensure!(
@@ -157,7 +160,6 @@ impl Session<'_> {
         action: ActionInvoke,
     ) -> Result<()> {
         let invocation = action.invocation.clone();
-        let prepared = self.workers.agent.prepare_action(action);
         let ack = ActionAck {
             invocation: invocation.clone(),
         };
@@ -172,6 +174,22 @@ impl Session<'_> {
         lifecycle(socket, &invocation, ActionPhase::Running).await?;
         let assets = self.workers.assets.clone();
         let permit = Arc::new(permit);
+        if action.action.starts_with("obs.")
+            && let Some(obs) = self.workers.obs.clone()
+        {
+            let reservation = self.workers.agent.reserve_invocation(&invocation);
+            self.actions.spawn(async move {
+                let phase = match reservation {
+                    Ok(()) => obs.execute(action).await,
+                    Err(error) => ActionPhase::Failed {
+                        reason: error.to_string(),
+                    },
+                };
+                (invocation, phase, permit)
+            });
+            return Ok(());
+        }
+        let prepared = self.workers.agent.prepare_action(action);
         self.actions.spawn(async move {
             let phase = match execute(prepared, assets, permit.clone()).await {
                 Ok(()) => ActionPhase::Done,

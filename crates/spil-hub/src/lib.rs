@@ -3,6 +3,7 @@
 pub mod api;
 mod audio;
 mod config;
+mod connectors;
 mod deck;
 mod layout;
 mod pc;
@@ -35,6 +36,7 @@ pub fn app(state: AppState) -> axum::Router {
         .merge(security::routes())
         .merge(audio::routes())
         .merge(config::routes())
+        .merge(connectors::routes())
         .merge(sources::routes())
         .with_state(state.clone())
         .merge(api);
@@ -48,6 +50,7 @@ pub fn export_typescript(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> 
     api::HealthResponse::export_all(cfg)?;
     api::audio::export(cfg)?;
     config::export(cfg)?;
+    connectors::export(cfg)?;
     sources::export(cfg)?;
     api::devices::export(cfg)
 }

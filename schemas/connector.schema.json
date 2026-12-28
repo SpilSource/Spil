@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Connector",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ConnectorId",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "token": {
+          "$ref": "#/$defs/SecretRef"
+        },
+        "type": {
+          "type": "string",
+          "const": "home_assistant"
+        },
+        "url": {
+          "description": "Absolute ws(s) endpoint without userinfo, query or fragment.",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "url",
+        "token"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ConnectorId",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "secrets": {
+          "description": "Secret references permitted in requests to this endpoint.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SecretRef"
+          },
+          "uniqueItems": true
+        },
+        "type": {
+          "type": "string",
+          "const": "webhook"
+        },
+        "url": {
+          "description": "Absolute http(s) endpoint without userinfo, query or fragment.",
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "url"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ConnectorId",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "members": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/WakeTarget"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "wake_on_lan"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "members"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ConnectorId",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "token": {
+          "$ref": "#/$defs/SecretRef"
+        },
+        "type": {
+          "type": "string",
+          "const": "external"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "token"
+      ]
+    }
+  ],
+  "$defs": {
+    "ConnectorId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "SecretName": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "SecretRef": {
+      "description": "`{ secret: ha_token }`: names a hub-side secret. Secret values never appear in config.",
+      "type": "object",
+      "properties": {
+        "secret": {
+          "$ref": "#/$defs/SecretName"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "secret"
+      ]
+    },
+    "WakeTarget": {
+      "type": "object",
+      "properties": {
+        "destination": {
+          "description": "IPv4 address and UDP port, e.g. `192.168.1.255:9`.",
+          "type": "string"
+        },
+        "mac": {
+          "type": "string",
+          "pattern": "^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mac",
+        "destination"
+      ]
+    }
+  }
+}

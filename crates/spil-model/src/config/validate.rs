@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::error::{Target, ValidationError, ValidationKind};
 use super::model::Config;
 use crate::button::{ActionStep, Button};
+use crate::connector::ConnectorError;
 use crate::id::{PageId, ProfileId};
 use crate::page::{Cell, Page};
 
@@ -11,7 +12,7 @@ impl Config {
     ///
     /// Reports every problem found rather than stopping at the first.
     pub fn validate(&self) -> Result<(), Vec<ValidationError>> {
-        let mut errors = Vec::new();
+        let mut errors = self.validate_connectors().err().unwrap_or_default();
         self.check_keys(&mut errors);
         for (key, button) in &self.buttons {
             self.check_button(key.as_str(), button, &mut errors);
@@ -67,6 +68,61 @@ impl Config {
         }
     }
 
+    /// Also used before rendering a plan, which can include invalid drafts.
+    pub fn validate_connectors(&self) -> Result<(), Vec<ValidationError>> {
+        if self.connectors.is_empty() {
+            return Ok(());
+        }
+        let mut errors = Vec::new();
+        let mut reserved = BTreeSet::from(["mock", "pc", "obs"]);
+        for group in self.machines.values() {
+            reserved.insert(group.id.as_str());
+            reserved.extend(group.members.iter().map(String::as_str));
+        }
+        for (key, connector) in &self.connectors {
+            let location = format!("connectors/{key}");
+            if reserved.contains(key.as_str()) {
+                errors.push(ValidationError {
+                    location: location.clone(),
+                    kind: ConnectorError::ReservedId.into(),
+                });
+            }
+            if let Err(error) = connector.validate() {
+                errors.push(ValidationError {
+                    location,
+                    kind: error.into(),
+                });
+            }
+        }
+        let mut check = |kind: &str, id: &str, call: &crate::button::Invoke| {
+            if let Some(connector) = self.connectors.get(&call.connector)
+                && let Err(error) = connector.validate_call(call)
+            {
+                errors.push(ValidationError {
+                    location: format!("{kind}/{id}"),
+                    kind: error.into(),
+                });
+            }
+        };
+        for (id, button) in &self.buttons {
+            for step in button.all_steps() {
+                if let ActionStep::Invoke(call) = step {
+                    check("buttons", id.as_str(), call);
+                }
+            }
+        }
+        for (id, profile) in &self.profiles {
+            for (_, call) in profile.overrides.invocations() {
+                check("profiles", id.as_str(), call);
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
     fn check_keys(&self, errors: &mut Vec<ValidationError>) {
         let mut check = |kind: &str, key: &str, id: &str| {
             if key != id {
@@ -93,6 +149,9 @@ impl Config {
         }
         for (key, v) in &self.machines {
             check("machines", key.as_str(), v.id.as_str());
+        }
+        for (key, v) in &self.connectors {
+            check("connectors", key.as_str(), v.id().as_str());
         }
     }
 

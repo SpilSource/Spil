@@ -235,6 +235,8 @@ impl Session<'_> {
                 "cache_bytes" => v.as_u64().is_some_and(|n| n <= MAX_SEQUENCE),
                 "focused_app" => v.is_null() || v.as_str().is_some_and(|s| s.len() <= 1024),
                 "os" => v.as_str().is_some_and(|s| s.len() <= 64),
+                "obs.online" | "obs.streaming" | "obs.recording" | "obs.muted" => v.is_boolean(),
+                "obs.scene" | "obs.scenes" => v.as_str().is_some_and(|s| s.len() <= 20 * 1024),
                 _ => false,
             }
         })

@@ -12,6 +12,7 @@
     ConfigUndo,
     ConfigView,
     Page,
+    StateKeyDecl,
   } from '$lib/gen';
   import Brand from '../Brand.svelte';
   import ProfileEditor from '../profiles/ProfileEditor.svelte';
@@ -19,6 +20,7 @@
   import CreateDialog from './CreateDialog.svelte';
   import PageCanvas from './PageCanvas.svelte';
   import PlanDialog from './PlanDialog.svelte';
+  import CatalogSearch from './CatalogSearch.svelte';
   import { invalidHash, type Selection } from './layout';
 
   let { exit, admin = true }: { exit: Snippet; admin?: boolean } = $props();
@@ -33,6 +35,11 @@
   let stale = $state(false);
   let failure = $state('');
   let status = $state('');
+  let discovered = $state.raw<StateKeyDecl[]>([]);
+  const keys = $derived([
+    ...discovered,
+    ...(saved?.keys ?? []).filter((entry) => !discovered.some((added) => entry.key === added.key)),
+  ]);
   const buttons = $derived(draft.buttons ?? {});
   const pages = $derived(draft.pages ?? {});
   const selected = $derived(buttons[selection.id]);
@@ -43,6 +50,7 @@
   );
 
   function install(view: ConfigView) {
+    discovered = [];
     saved = view;
     draft = view.config;
     if (!Object.hasOwn(pages, pageId)) pageId = Object.keys(pages)[0] ?? '';
@@ -236,10 +244,20 @@
   {#if status}<p role="status">{status}</p>{/if}
   {#if saved}
     {#if !preview}
+      {#if saved.config.connectors && Object.keys(saved.config.connectors).length}
+        {#key saved.revision}
+          <CatalogSearch
+            ids={Object.keys(saved.config.connectors)}
+            add={(field: StateKeyDecl) => {
+              discovered = [field, ...discovered.filter((item) => item.key !== field.key)];
+            }}
+          />
+        {/key}
+      {/if}
       <details class="settings">
         <summary>Profiles, contexts and app aliases</summary>
         <fieldset disabled={busy}>
-          <ProfileEditor config={draft} keys={saved.keys} {change} />
+          <ProfileEditor config={draft} {keys} {change} />
         </fieldset>
       </details>
     {/if}
@@ -260,7 +278,7 @@
           <ButtonPanel
             button={selected}
             actions={saved.actions}
-            keys={saved.keys}
+            {keys}
             pages={Object.keys(pages)}
             change={editButton}
             {uploadIcon}

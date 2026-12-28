@@ -222,7 +222,7 @@ impl HubSecurity {
             return matches!(*request.method(), Method::GET | Method::HEAD)
                 && !headers.contains_key(header::ORIGIN);
         }
-        if matches!(path, "/agent" | "/pair") {
+        if matches!(path, "/agent" | "/pair" | "/connector") {
             return !self.insecure && !headers.contains_key(header::ORIGIN);
         }
         let authority = headers

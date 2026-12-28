@@ -13,6 +13,7 @@
   } from './actionSchema';
   import SoundPicker from './SoundPicker.svelte';
   import NumericField from './NumericField.svelte';
+  import JsonField from './JsonField.svelte';
 
   let {
     decl,
@@ -54,6 +55,8 @@
   {@const value = current !== undefined ? current : needed ? initial(root, schema) : schema.default}
   {#if depth > 10}
     <p>{label} is too deeply nested to edit here.</p>
+  {:else if (schema.type === 'object' && !schema.properties) || (!schema.type && !schema.properties && !schema.enum && !schema.oneOf)}
+    <JsonField {label} {current} {edit} objectOnly={schema.type === 'object'} />
   {:else if Array.isArray(schema.oneOf)}
     {@const options = schema.oneOf.map((item) => resolve(root, item))}
     {@const selected = options.find((option) => option.type === typeof value) ?? options[0]}

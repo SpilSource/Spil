@@ -114,6 +114,9 @@ pub(crate) struct Run {
     /// Use the stored hub, certificate and key for this machine
     #[arg(long, conflicts_with = "hub")]
     pub(crate) paired: bool,
+    /// Connect to OBS WebSocket v5 on this PC. Password: SPIL_OBS_PASSWORD.
+    #[arg(long,value_parser=obs_address,value_name="LOOPBACK:PORT")]
+    pub(crate) obs: Option<SocketAddr>,
     /// Enable locally approved shell commands
     #[arg(long)]
     pub(crate) allow_shell: bool,
@@ -123,6 +126,15 @@ pub(crate) struct Run {
     /// Override the platform data directory for local approvals and credentials
     #[arg(long)]
     pub(crate) data_dir: Option<PathBuf>,
+}
+
+fn obs_address(value: &str) -> Result<SocketAddr> {
+    let addr: SocketAddr = value.parse().context("expected IP:port")?;
+    ensure!(
+        addr.ip().is_loopback() && addr.port() != 0,
+        "OBS requires a loopback address and nonzero port"
+    );
+    Ok(addr)
 }
 
 fn machine_id(value: &str) -> Result<String> {
@@ -158,6 +170,23 @@ mod tests {
     use clap::Parser;
 
     use super::*;
+
+    #[test]
+    fn obs_is_explicit_and_never_uses_a_remote_address() {
+        let parse = |addr: &str| {
+            Cli::try_parse_from(["spil-agent", "run", "--machine", "desktop", "--obs", addr])
+        };
+        assert!(parse("127.0.0.1:4455").is_ok());
+        assert!(parse("[::1]:4455").is_ok());
+        for addr in [
+            "localhost:4455",
+            "192.168.1.1:4455",
+            "127.0.0.1:0",
+            "0.0.0.0:4455",
+        ] {
+            assert!(parse(addr).is_err());
+        }
+    }
 
     #[test]
     fn capabilities_defaults_to_human_output() {

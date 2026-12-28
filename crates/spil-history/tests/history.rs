@@ -61,6 +61,7 @@ fn reads_only_regular_managed_files_and_replaces_them_from_memory() {
         "pages/sub/a.yml",
         "buttons/a.json",
         "profiles/a.yaml",
+        "connectors/home/ha.yml",
         "machines.yaml",
         "app-aliases.yaml",
         "assets.lock.yaml",
@@ -73,6 +74,7 @@ fn reads_only_regular_managed_files_and_replaces_them_from_memory() {
         "old/a.yml",
         "assets/logo.png",
         "pages/.hidden/secret.json",
+        "connectors/.private/token.json",
     ];
     let first = seed(root, &[config.as_slice(), &other].concat());
     assert_eq!(snapshot(root, &first).unwrap(), files(&config));
@@ -85,7 +87,11 @@ fn reads_only_regular_managed_files_and_replaces_them_from_memory() {
     fs::write(root.join("contexts.yaml"), "on disk").unwrap();
     fs::write(root.join("hub.key"), "private").unwrap();
     fs::write(root.join("buttons/extra.json"), "not requested").unwrap();
-    let next = files(&["contexts.yaml", "pages/new/a.json"]);
+    let next = files(&[
+        "contexts.yaml",
+        "pages/new/a.json",
+        "connectors/notify.yaml",
+    ]);
     let id = commit(root, Some(&first), &next, "Edit pages").unwrap();
     assert_ne!(id, first);
     assert_eq!(head(root).unwrap().as_deref(), Some(id.as_str()));

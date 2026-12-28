@@ -1,7 +1,8 @@
 # Spil
 
-Spil is a self-hosted control deck for browsers and PCs. **Milestone 6** adds
-[pages, profiles and automatic switching](docs/profiles.md) to the
+Spil is a self-hosted control deck for browsers and PCs. **Milestone 7** adds
+[OBS, Home Assistant, webhooks, Wake-on-LAN and external connectors](docs/connectors.md).
+Use [pages, profiles and automatic switching](docs/profiles.md) with the
 [tablet editor](docs/editor.md) and [Git-backed configuration](docs/config-cli.md). The default is
 a working Studio demo: 12 touch controls backed by a mock connector. Open two
 tabs and press **Microphone** in one to see both change. The demo simulates
@@ -42,6 +43,9 @@ the diff. **Test saved button** runs its configured actions. **Undo** restores
 the previous configuration in a new commit.
 Create a profile with a home page and open **Pages** (`/?deck=layout`).
 Navigation and automatic switching are independent on each tablet.
+Open **Connectors and machine groups** in HTTPS Admin to set vault secrets,
+review destinations and inspect live state keys. Try the
+[Rust counter example](docs/connector-sdk.md) without any external services.
 
 Open [the health endpoint](http://127.0.0.1:7420/api/health) to see
 `"status": "ok"` and the hub and protocol versions. The hub also serves its

@@ -291,6 +291,14 @@ impl Workspace {
         Ok(())
     }
 
+    /// Authorize undo against the immutable parent of the reviewed base.
+    pub fn undo_changes_connectors(&self, base: &str) -> Result<bool, Error> {
+        self.check(base)?;
+        let parent = spil_history::parent(&self.root, base)?.ok_or(Error::Conflict)?;
+        let previous = disk::parse(&spil_history::snapshot(&self.root, &parent)?)?;
+        Ok(previous.connectors != self.active.connectors)
+    }
+
     pub fn undo(&mut self, base: &str, actor: &str) -> Result<String, Error> {
         let _guard = acquire(&self.root)?;
         self.check(base)?;

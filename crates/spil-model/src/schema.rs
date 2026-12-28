@@ -4,6 +4,7 @@ use ts_rs::TS;
 use crate::asset::AssetLockFile;
 use crate::button::Button;
 use crate::config::Config;
+use crate::connector::Connector;
 use crate::context::Context;
 use crate::machine::{AppAliases, MachineGroup};
 use crate::page::Page;
@@ -17,6 +18,7 @@ pub fn json_schemas() -> Vec<(&'static str, Schema)> {
         ("button", titled(schema_for!(Button), "Button")),
         ("page", titled(schema_for!(Page), "Page")),
         ("profile", titled(schema_for!(Profile), "Profile")),
+        ("connector", titled(schema_for!(Connector), "Connector")),
         ("contexts", titled(schema_for!(Vec<Context>), "Contexts")),
         (
             "machines",
@@ -41,6 +43,7 @@ pub fn export_typescript(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> 
     Button::export_all(cfg)?;
     Page::export_all(cfg)?;
     Profile::export_all(cfg)?;
+    Connector::export_all(cfg)?;
     Context::export_all(cfg)?;
     MachineGroup::export_all(cfg)?;
     AppAliases::export_all(cfg)
@@ -69,6 +72,7 @@ mod tests {
                 "button",
                 "page",
                 "profile",
+                "connector",
                 "contexts",
                 "machines",
                 "app-aliases",
@@ -79,6 +83,32 @@ mod tests {
             let s = find(kind);
             assert!(s["$schema"].is_string(), "{kind}");
             assert!(s["title"].is_string(), "{kind}");
+        }
+    }
+
+    #[test]
+    fn connector_schema_is_a_closed_union_with_typed_credentials() {
+        let schema = find("connector");
+        let variants = schema["oneOf"].as_array().unwrap();
+        assert_eq!(variants.len(), 4);
+        for variant in variants {
+            assert_eq!(variant["additionalProperties"], false);
+            let properties = &variant["properties"];
+            assert_eq!(properties["id"]["pattern"], "^[a-z0-9][a-z0-9_-]*$");
+            match properties["type"]["const"].as_str().unwrap() {
+                "external" | "home_assistant" => {
+                    assert_eq!(properties["token"]["$ref"], "#/$defs/SecretRef");
+                }
+                "webhook" => {
+                    assert_eq!(properties["secrets"]["uniqueItems"], true);
+                    assert_eq!(properties["secrets"]["items"]["$ref"], "#/$defs/SecretRef")
+                }
+                "wake_on_lan" => assert_eq!(
+                    properties["members"]["additionalProperties"]["$ref"],
+                    "#/$defs/WakeTarget"
+                ),
+                other => panic!("unexpected connector: {other}"),
+            }
         }
     }
 
@@ -151,6 +181,9 @@ mod tests {
             "Button.ts",
             "Page.ts",
             "Profile.ts",
+            "Connector.ts",
+            "WakeTarget.ts",
+            "SecretRef.ts",
             "Context.ts",
             "MachineGroup.ts",
             "AppAliases.ts",

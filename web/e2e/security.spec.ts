@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
 import { createServer } from 'node:net';
+import { createServer as httpServer } from 'node:http';
 import { expect, test as base } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -116,6 +117,73 @@ test('tablet reviews, runs and undoes a reusable Studio control', async ({ page,
   await click('Undo');
   await expect(page.getByText('Last change undone.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Select desk' })).toHaveCount(0);
+});
+
+test('editor sends a webhook with a vault reference and structural JSON', async ({
+  page,
+  origin,
+}) => {
+  const calls: { key: string | undefined; body: string }[] = [];
+  const receiver = httpServer((req, res) => {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk: string) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      calls.push({ key: req.headers['x-key']?.toString(), body });
+      res.writeHead(204).end();
+    });
+  }).listen(0, '127.0.0.1');
+  try {
+    await once(receiver, 'listening');
+    const address = receiver.address();
+    if (!address || typeof address === 'string') throw new Error('No webhook port');
+    const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+    await page.goto(`${origin}/?admin`);
+    await page.getByLabel('Password').fill(password);
+    await click('Sign in');
+    await expect(page.getByRole('link', { name: 'Deck editor' })).toBeVisible();
+    await page.getByText('Connectors and machine groups').click();
+    await click('Set secret');
+    await page.getByLabel('Secret name').fill('key');
+    await page.getByLabel('Secret value').fill('only-for-the-test-server');
+    await click('Store secret');
+    await expect(page.getByText('Secret stored on the hub.')).toBeVisible();
+    await click('Add connector');
+    await page.getByLabel('Connector ID').fill('bell');
+    await page.getByLabel('Connector type').selectOption('webhook');
+    await page.getByLabel('URL', { exact: true }).fill(`http://127.0.0.1:${String(address.port)}/`);
+    await click('Add secret reference');
+    await page.getByLabel('Secret reference 1').fill('key');
+    await click('Save connector');
+    await click('Plan changes');
+    await page.getByLabel('Commit message').fill('Add bell');
+    await click('Apply changes');
+    await expect(page.getByText('Changes applied.')).toBeVisible();
+    await page.getByRole('link', { name: 'Deck editor' }).click();
+    await click('Add page');
+    await page.getByLabel('Page ID').fill('main');
+    await click('Create page');
+    await click('Add button');
+    await page.getByLabel('Button ID').fill('ring');
+    await click('Create button');
+    await click('Add step');
+    await page.getByRole('combobox', { name: 'Connector', exact: true }).selectOption('bell');
+    await page.getByLabel('Headers (JSON)').fill('{"X-Key":{"secret":"key"}}');
+    await page.getByLabel('Body (JSON)').fill('{"event":"ring"}');
+    await click('Plan changes');
+    await expect(page.getByRole('dialog')).not.toContainText('only-for-the-test-server');
+    await page.getByLabel('Commit message').fill('Add bell action');
+    await click('Apply changes');
+    await expect(page.getByText('Changes applied.')).toBeVisible();
+    expect(calls).toHaveLength(0);
+    await click('Test saved button');
+    await expect(page.getByText('Test sent for ring.')).toBeVisible();
+    expect(calls).toEqual([{ key: 'only-for-the-test-server', body: '{"event":"ring"}' }]);
+  } finally {
+    receiver.close();
+  }
 });
 
 test('configured tablet defers an automatic switch, renders an inherited dock and pins a profile', async ({

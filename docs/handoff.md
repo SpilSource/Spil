@@ -34,7 +34,7 @@ Read this first, then `docs/decisions.md` (why things are the way they are), `do
 | `web/` | Svelte 5 + Vite + strict TS. Responsive Studio deck, WebSocket client, Vitest, Playwright and a strict gzipped JS+CSS budget below 250 KB. |
 | `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, codegen drift, Rust tests, six-target builds embedding one Vite artifact, frontend checks and Playwright. |
 
-## M6 review
+## M7 review
 
 The [quickstart](../README.md) covers all three binaries, the web UI, generation and checks.
 The [progress log](progress.md) records verification and implementation commits.
@@ -61,6 +61,11 @@ renders an effective profile over the shared mock and PC snapshots.
 `layout/snapshot.rs` projects connector state, checks capabilities and routes
 calls. `layout/navigation.rs` owns automatic switching and the page stack.
 The editor and configured surfaces share the per-button scheduler.
+
+Follow [connector setup](connectors.md) for hub workers and [OBS](obs.md)
+for the PC. `connectors.rs` owns the reviewed destinations and generations.
+The [SDK](connector-sdk.md) wraps Tokio workers with the same interface as
+external links. `spil-hub/tests/connectors/` exercises these across real TLS.
 
 Review the six-target CI matrix after publishing. The project license is still undecided.
 

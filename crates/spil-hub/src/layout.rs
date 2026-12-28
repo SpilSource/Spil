@@ -46,6 +46,7 @@ pub(crate) struct Layout {
     device: DeviceInfo,
     revision: watch::Receiver<Arc<Revision>>,
     groups: Option<watch::Receiver<u64>>,
+    connectors: watch::Receiver<u64>,
     current: Arc<Revision>,
     view: Config,
     nav: Option<Navigation>,
@@ -80,6 +81,7 @@ pub(crate) fn can_view_icon(config: &Config, device: &DeviceInfo, hash: AssetHas
 impl Layout {
     pub(crate) fn new(hub: &AppState, device: DeviceInfo) -> Option<Self> {
         let revision = hub.config.as_ref()?.active.subscribe();
+        let connectors = hub.config.as_ref()?.connectors.changes();
         let current = revision.borrow().clone();
         let groups = hub.pc.as_ref().map(|pc| pc.group_changes());
         let (send, jobs) = mpsc::channel(128);
@@ -88,6 +90,7 @@ impl Layout {
             revision,
             current,
             groups,
+            connectors,
             view: Config::default(),
             nav: None,
             auto: false,
@@ -114,6 +117,7 @@ impl Layout {
             .min();
         tokio::select! {
             result=layout.revision.changed()=>result.ok().map(|()|Change::State),
+            result=layout.connectors.changed()=>result.ok().map(|()|Change::State),
             result=async {match &mut layout.groups {
                 Some(receiver)=>receiver.changed().await,
                 None=>std::future::pending().await,

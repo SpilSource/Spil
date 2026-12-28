@@ -22,6 +22,7 @@ pub(super) fn start(root: PathBuf, editor: Weak<Editor>) {
                                 "buttons"
                                     | "pages"
                                     | "profiles"
+                                    | "connectors"
                                     | "contexts.yaml"
                                     | "machines.yaml"
                                     | "app-aliases.yaml"

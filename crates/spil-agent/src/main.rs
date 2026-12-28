@@ -88,7 +88,7 @@ fn main() -> Result<()> {
                 args.allow_input,
             )?;
             let runtime = runtime()?;
-            let result = runtime.block_on(client::run(agent, hub, args.machine));
+            let result = runtime.block_on(client::run(agent, hub, args.machine, args.obs));
             // Give the core's 20 s shell timeout a chance to reap an in-flight child.
             runtime.shutdown_timeout(Duration::from_secs(25));
             result?;

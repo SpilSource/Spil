@@ -73,6 +73,49 @@ async fn invoke(socket: &mut Socket, invocation: &str) {
 }
 
 #[tokio::test]
+async fn offline_obs_rejection_reserves_the_invocation_across_connectors() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakePlatform::new(dir.path());
+    let agent = Agent::new(fake.platform(), "linux", dir.path().into(), false, false).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let obs = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let task = tokio::spawn(run(
+        agent,
+        Connection::Local(
+            listener.local_addr().unwrap(),
+            SecretString::new("x".repeat(32)),
+        ),
+        "pc".into(),
+        Some(obs.local_addr().unwrap()),
+    ));
+    timeout(Duration::from_secs(5), async {
+        let (mut socket, initial) = subscribe(&listener, &fake).await;
+        assert_eq!(initial["result"]["entries"]["obs.online"]["value"], false);
+        for action in ["obs.stream.start", "media.next"] {
+            send(
+                &mut socket,
+                json!({"jsonrpc":"2.0","id":action,"method":"action.invoke",
+                "params":{"invocation":"same","action":action,"params":{}}}),
+            )
+            .await;
+            assert_eq!(recv(&mut socket).await["result"]["invocation"], "same");
+            assert_eq!(
+                recv(&mut socket).await["params"]["phase"]["type"],
+                "accepted"
+            );
+            assert_eq!(
+                recv(&mut socket).await["params"]["phase"]["type"],
+                "running"
+            );
+            assert_eq!(recv(&mut socket).await["params"]["phase"]["type"], "failed");
+        }
+    })
+    .await
+    .unwrap();
+    task.abort();
+}
+
+#[tokio::test]
 async fn streams_changes_executes_once_and_quits_from_the_tray() {
     let dir = tempfile::tempdir().unwrap();
     let fake = FakePlatform::new(dir.path());
@@ -85,6 +128,7 @@ async fn streams_changes_executes_once_and_quits_from_the_tray() {
             SecretString::new("x".repeat(32)),
         ),
         "pc".into(),
+        None,
     ));
     timeout(Duration::from_secs(8), async {
         let (mut socket, initial) = subscribe(&listener, &fake).await;
@@ -163,6 +207,7 @@ async fn blocked_actions_stay_bounded_across_disconnect_and_do_not_block_quit() 
             SecretString::new("x".repeat(32)),
         ),
         "pc".into(),
+        None,
     ));
     timeout(Duration::from_secs(4), async {
         let (mut socket, _) = subscribe(&listener, &fake).await;

@@ -13,6 +13,8 @@ spil-agent-core = { path = "crates/spil-agent-core" }
 spil-assets = { path = "crates/spil-assets" }
 spil-audio = { path = "crates/spil-audio" }
 spil-config = { path = "crates/spil-config" }
+spil-connectors = { path = "crates/spil-connectors" }
+spil-connector-sdk = { path = "crates/spil-connector-sdk" }
 spil-config-files = { path = "crates/spil-config-files" }
 spil-history = { path = "crates/spil-history" }
 spil-fetch = { path = "crates/spil-fetch" }

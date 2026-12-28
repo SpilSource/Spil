@@ -24,6 +24,7 @@ const INTERNAL: StatusCode = StatusCode::INTERNAL_SERVER_ERROR;
 
 #[derive(Debug)]
 pub(crate) struct Editor {
+    pub(crate) connectors: Arc<crate::connectors::Registry>,
     pub(crate) scheduler: crate::layout::Scheduler,
     data: Mutex<Data>,
     pub(crate) active: tokio::sync::watch::Sender<Arc<Revision>>,
@@ -87,6 +88,7 @@ impl AppState {
     pub fn with_config(mut self, root: &Path, private: &Path) -> Result<Self, Error> {
         let ws = Workspace::open(root, private)?;
         let editor = Arc::new(Editor {
+            connectors: crate::connectors::Registry::new(&self),
             scheduler: Default::default(),
             data: Mutex::new(Data { ws, error: None }),
             active: tokio::sync::watch::Sender::new(Arc::default()),
@@ -96,7 +98,7 @@ impl AppState {
         self.config = Some(editor);
         Ok(self)
     }
-    fn editor(&self) -> HttpResult<&Arc<Editor>> {
+    pub(crate) fn editor(&self) -> HttpResult<&Arc<Editor>> {
         self.config.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)
     }
 }
@@ -109,6 +111,8 @@ impl Editor {
                 id: ws.revision().into(),
                 config,
             }));
+            self.connectors
+                .configure(&self.active.borrow().config, None);
         }
         Ok(())
     }
@@ -187,6 +191,37 @@ async fn describe(hub: &AppState) -> HttpResult<Json<ConfigView>> {
     }));
     if let Some(pc) = &hub.pc {
         for (group, catalog) in pc.catalogs(&view.config).await {
+            if group == "obs" {
+                continue;
+            }
+            for field in catalog
+                .state
+                .iter()
+                .filter(|key| key.key.starts_with("obs."))
+            {
+                let mut key = field.clone();
+                if group == "pc" {
+                    view.keys.push(key.clone())
+                }
+                key.key = format!("{group}.{}", field.key);
+                view.keys.push(key);
+            }
+            if group == "pc" {
+                let obs: Vec<_> = catalog
+                    .actions
+                    .iter()
+                    .filter_map(|action| {
+                        let name = action.id.strip_prefix("obs.")?;
+                        Some(ActionDecl {
+                            id: name.into(),
+                            ..action.clone()
+                        })
+                    })
+                    .collect();
+                if !obs.is_empty() {
+                    view.actions.insert("obs".into(), obs);
+                }
+            }
             if !catalog.actions.is_empty() {
                 view.actions.insert(group.clone(), catalog.actions);
             }
@@ -213,7 +248,33 @@ async fn describe(hub: &AppState) -> HttpResult<Json<ConfigView>> {
             }
         }
     }
+    hub.editor()?
+        .connectors
+        .describe(&mut view.actions, &mut view.keys);
     Ok(Json(view))
+}
+
+// Changing a destination or its secret allowlist can transfer vault contents.
+// The workspace rechecks the same base at commit time under its writer guard.
+async fn authorize(
+    hub: &AppState,
+    headers: &HeaderMap,
+    base: &str,
+    config: &Config,
+) -> HttpResult<String> {
+    let security = hub.security()?;
+    let actor = security.editor(headers).await?;
+    let revision = hub.editor()?.active.borrow().clone();
+    if revision.id != base {
+        return Err(StatusCode::CONFLICT);
+    }
+    if config.connectors != revision.config.connectors {
+        if security.insecure {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        security.admin(headers).await?;
+    }
+    Ok(actor)
 }
 
 async fn plan(
@@ -221,7 +282,7 @@ async fn plan(
     headers: HeaderMap,
     Json(input): Json<ConfigDraft>,
 ) -> HttpResult<Json<ConfigPlan>> {
-    hub.security()?.editor(&headers).await?;
+    authorize(&hub, &headers, &input.base, &input.config).await?;
     hub.editor()?
         .work(move |data| data.ws.plan(&input))
         .await
@@ -233,7 +294,7 @@ async fn apply(
     headers: HeaderMap,
     Json(input): Json<ConfigApply>,
 ) -> HttpResult<Json<ConfigView>> {
-    let actor = hub.security()?.editor(&headers).await?;
+    let actor = authorize(&hub, &headers, &input.base, &input.config).await?;
     let device = actor.clone();
     let revision = hub
         .editor()?
@@ -251,6 +312,17 @@ async fn undo(
     Json(input): Json<ConfigUndo>,
 ) -> HttpResult<Json<ConfigView>> {
     let actor = hub.security()?.editor(&headers).await?;
+    let base = input.base.clone();
+    if hub
+        .editor()?
+        .work(move |data| data.ws.undo_changes_connectors(&base))
+        .await?
+    {
+        if hub.security()?.insecure {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        hub.security()?.admin(&headers).await?;
+    }
     let device = actor.clone();
     let revision = hub
         .editor()?
