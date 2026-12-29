@@ -1,4 +1,4 @@
-# Handoff: Milestone 6
+# Handoff: Milestone 8
 
 Read this first, then `docs/decisions.md` (why things are the way they are), `docs/followups.md` (known gaps) and `docs/design/asset-sources.md` (approved asset design).
 
@@ -29,12 +29,12 @@ Read this first, then `docs/decisions.md` (why things are the way they are), `do
 | `crates/spil-media`, `spil-audio` | Bounded decoders, hub-only visual validation, PC route detection and playback. |
 | `crates/spil-config-files`, `spil-history`, `spil-config` | Bounded YAML + JSON, Git history, revision-bound plan/apply and undo. |
 | `crates/spil-cli` | Hub health and version; local `assets`, `audit`, `validate`, `plan`, `apply`, `revision` and `undo`. |
-| `crates/spil-connector-sdk`, `spil-connectors`, `spil-surface-sdk` | Empty skeletons (doc line only), filled in by later milestones. |
-| `xtask` | `cargo +stable xtask codegen [--check]` generates and verifies the TS contracts and seven JSON Schemas. |
+| `crates/spil-connector-sdk`, `spil-connectors`, `spil-surface-sdk` | Connector workers, HA, OBS, webhook, WoL, external WSS clients and runnable counter and terminal examples. |
+| `xtask` | `cargo +stable xtask codegen [--check]` generates and verifies the TS contracts and JSON Schemas. |
 | `web/` | Svelte 5 + Vite + strict TS. Responsive Studio deck, WebSocket client, Vitest, Playwright and a strict gzipped JS+CSS budget below 250 KB. |
 | `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, codegen drift, Rust tests, six-target builds embedding one Vite artifact, frontend checks and Playwright. |
 
-## M7 review
+## M8 review
 
 The [quickstart](../README.md) covers all three binaries, the web UI, generation and checks.
 The [progress log](progress.md) records verification and implementation commits.
@@ -66,6 +66,11 @@ Follow [connector setup](connectors.md) for hub workers and [OBS](obs.md)
 for the PC. `connectors.rs` owns the reviewed destinations and generations.
 The [SDK](connector-sdk.md) wraps Tokio workers with the same interface as
 external links. `spil-hub/tests/connectors/` exercises these across real TLS.
+
+For [custom surfaces](surface-layouts.md) try `/?admin&simulator`, the
+[CLI conformance check](surface-test.md) and [desktop shortcuts](shortcuts.md).
+`session/` handles manifest input, display adaptation and frame-bound asset
+access. Native surfaces connect to `/surface` with a press-only bearer.
 
 Review the six-target CI matrix after publishing. The project license is still undecided.
 

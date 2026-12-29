@@ -49,6 +49,13 @@ pub struct PairOptions {
 }
 
 #[derive(Debug, Serialize, TS)]
+pub struct SurfaceTokenInfo {
+    pub id: String,
+    pub token: SecretString,
+    pub fingerprint: String,
+}
+
+#[derive(Debug, Serialize, TS)]
 pub struct PairWindow {
     pub expires_at: i64,
     pub pin: Option<SecretString>,
@@ -88,6 +95,7 @@ pub(crate) fn export(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     SessionInfo::export_all(cfg)?;
     LoginRequest::export_all(cfg)?;
     PairOptions::export_all(cfg)?;
+    SurfaceTokenInfo::export_all(cfg)?;
     PairWindow::export_all(cfg)?;
     BrowserPair::export_all(cfg)?;
     DeviceUpdate::export_all(cfg)?;

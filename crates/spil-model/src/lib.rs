@@ -14,3 +14,4 @@ pub mod page;
 pub mod profile;
 pub mod schema;
 pub mod secret;
+pub mod surface;

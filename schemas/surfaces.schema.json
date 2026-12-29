@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SurfaceLayouts",
+  "description": "Layouts keyed by `device:<id>` or `kind:<manifest.kind>`.",
+  "type": "object",
+  "additionalProperties": {
+    "$ref": "#/$defs/SurfaceLayout"
+  },
+  "propertyNames": {
+    "pattern": "^(device|kind):\\S(.{0,126}\\S)?$"
+  },
+  "$defs": {
+    "ButtonId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "ProfileId": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$"
+    },
+    "SurfaceLayout": {
+      "description": "One complete layout. A device entry does not inherit from a kind entry.",
+      "type": "object",
+      "properties": {
+        "pages": {
+          "description": "For each page, map exact manifest control IDs to reusable button IDs.",
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9][a-z0-9_-]*)*$": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/ButtonId"
+              }
+            }
+          }
+        },
+        "profile": {
+          "description": "Preferred profile, subject to the device's permissions.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProfileId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -24,6 +24,8 @@ impl fmt::Display for Target {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ValidationKind {
     #[error(transparent)]
+    Surface(#[from] crate::surface::SurfaceLayoutError),
+    #[error(transparent)]
     Connector(#[from] crate::connector::ConnectorError),
     #[error(transparent)]
     Profile(#[from] crate::profile::MergeError),

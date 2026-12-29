@@ -212,7 +212,18 @@ async fn serve(
     let live = audio.live.lookup(hash).await;
     // Never consult cached data until after the current device and its deck
     // permissions have been checked, including on conditional/range requests.
-    if let Some(Extension(peer)) =
+    if let Some(header) = headers.get(header::AUTHORIZATION) {
+        let token = header
+            .to_str()
+            .ok()
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let device = security.surface(token).await?.device;
+        let editor = hub.editor()?;
+        if live.is_some() || !editor.grants.allows(&device, &editor.active.borrow(), hash) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    } else if let Some(Extension(peer)) =
         peer.filter(|p| p.0.fingerprint.is_some() && !headers.contains_key(header::COOKIE))
     {
         if !agent_assets(&hub, &peer).await?.contains(&hash) && live.is_none() {
@@ -222,7 +233,9 @@ async fn serve(
         let device = security.browser(&headers).await?.device;
         if !device.can_edit()
             && !hub.config.as_ref().is_some_and(|editor| {
-                crate::layout::can_view_icon(&editor.active.borrow().config, &device, hash)
+                let revision = editor.active.borrow();
+                editor.grants.allows(&device, &revision, hash)
+                    || crate::layout::can_view_icon(&revision.config, &device, hash)
             })
             && !audio.state.read().await.pads.iter().any(|pad| {
                 visible(&device, pad)

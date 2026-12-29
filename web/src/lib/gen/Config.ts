@@ -12,8 +12,9 @@ import type { Page } from "./Page";
 import type { PageId } from "./PageId";
 import type { Profile } from "./Profile";
 import type { ProfileId } from "./ProfileId";
+import type { SurfaceLayouts } from "./SurfaceLayouts";
 
 /**
  * Everything a Spil hub loads from its config directory, keyed by object id.
  */
-export type Config = { buttons?: { [key in ButtonId]: Button }, pages?: { [key in PageId]: Page }, profiles?: { [key in ProfileId]: Profile }, contexts?: { [key in ContextId]: Context }, machines?: { [key in MachineGroupId]: MachineGroup }, connectors?: { [key in ConnectorId]: Connector }, app_aliases?: AppAliases, };
+export type Config = { buttons?: { [key in ButtonId]: Button }, pages?: { [key in PageId]: Page }, profiles?: { [key in ProfileId]: Profile }, contexts?: { [key in ContextId]: Context }, machines?: { [key in MachineGroupId]: MachineGroup }, connectors?: { [key in ConnectorId]: Connector }, app_aliases?: AppAliases, surfaces?: SurfaceLayouts, };

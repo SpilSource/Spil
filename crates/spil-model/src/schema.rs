@@ -9,6 +9,7 @@ use crate::context::Context;
 use crate::machine::{AppAliases, MachineGroup};
 use crate::page::Page;
 use crate::profile::Profile;
+use crate::surface::SurfaceLayouts;
 
 /// JSON Schemas for each kind of config file, keyed by the file kind.
 ///
@@ -25,6 +26,10 @@ pub fn json_schemas() -> Vec<(&'static str, Schema)> {
             titled(schema_for!(Vec<MachineGroup>), "Machines"),
         ),
         ("app-aliases", titled(schema_for!(AppAliases), "AppAliases")),
+        (
+            "surfaces",
+            titled(schema_for!(SurfaceLayouts), "SurfaceLayouts"),
+        ),
         (
             "assets.lock",
             titled(schema_for!(AssetLockFile), "AssetLockFile"),
@@ -76,6 +81,7 @@ mod tests {
                 "contexts",
                 "machines",
                 "app-aliases",
+                "surfaces",
                 "assets.lock"
             ]
         );

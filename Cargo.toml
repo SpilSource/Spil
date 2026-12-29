@@ -15,6 +15,7 @@ spil-audio = { path = "crates/spil-audio" }
 spil-config = { path = "crates/spil-config" }
 spil-connectors = { path = "crates/spil-connectors" }
 spil-connector-sdk = { path = "crates/spil-connector-sdk" }
+spil-surface-sdk = { path = "crates/spil-surface-sdk" }
 spil-config-files = { path = "crates/spil-config-files" }
 spil-history = { path = "crates/spil-history" }
 spil-fetch = { path = "crates/spil-fetch" }

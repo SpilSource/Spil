@@ -21,6 +21,8 @@ pub(super) struct Frame {
     pub info: LayoutInfo,
     pub bindings: BTreeMap<usize, ButtonId>,
     pub controls: BTreeMap<usize, ControlContent>,
+    pub sheets: usize,
+    pub more: Option<usize>,
 }
 
 fn dimensions(page: &Page) -> GridSize {
@@ -93,6 +95,8 @@ impl Frame {
             },
             bindings: BTreeMap::new(),
             controls: BTreeMap::new(),
+            sheets: 1,
+            more: None,
         };
         let Some(nav) = nav else { return frame };
         let Some(profile) = config.profiles.get(nav.profile()) else {

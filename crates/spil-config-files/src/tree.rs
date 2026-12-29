@@ -8,7 +8,12 @@ use cap_std::fs::{Dir, OpenOptions};
 use crate::{Budget, Error, FILE_LIMIT, Files, invalid};
 
 const DIRS: [&str; 4] = ["buttons", "pages", "profiles", "connectors"];
-const ROOT_FILES: [&str; 3] = ["contexts.yaml", "machines.yaml", "app-aliases.yaml"];
+const ROOT_FILES: [&str; 4] = [
+    "contexts.yaml",
+    "machines.yaml",
+    "app-aliases.yaml",
+    "surfaces.yaml",
+];
 const MAX_COMPONENTS: usize = 18;
 const MAX_ENTRIES: usize = 16_384;
 

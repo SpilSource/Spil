@@ -50,6 +50,7 @@ pub fn diff(before: &Config, after: &Config) -> Vec<Change> {
         "machines",
         "pages",
         "profiles",
+        "surfaces",
     ] {
         compare(
             format!("/{kind}"),

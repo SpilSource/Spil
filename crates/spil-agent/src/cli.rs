@@ -19,6 +19,10 @@ pub(crate) struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
+    /// Activate one saved button with the paired PC identity
+    Press(crate::press::Press),
+    /// Generate local desktop shortcuts and hotkeys
+    Shortcuts(crate::shortcuts::Shortcuts),
     /// Print which platform capabilities this machine supports
     Capabilities {
         /// Emit JSON instead of text

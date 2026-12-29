@@ -98,6 +98,9 @@ impl Devices {
                 id TEXT PRIMARY KEY NOT NULL, info TEXT NOT NULL, cert TEXT UNIQUE,
                 seen INTEGER NOT NULL, version TEXT NOT NULL DEFAULT '', latency INTEGER
             );
+            CREATE TABLE IF NOT EXISTS surface_tokens (
+                digest TEXT PRIMARY KEY NOT NULL, device TEXT NOT NULL UNIQUE REFERENCES devices(id)
+            );
             CREATE UNIQUE INDEX IF NOT EXISTS active_machine ON devices(json_extract(info,'$.name'))
                 WHERE cert IS NOT NULL AND json_extract(info,'$.revoked') = 0;
             CREATE TABLE IF NOT EXISTS audit (
@@ -120,6 +123,15 @@ impl Devices {
         &self,
         opts: PairOptions,
         cert: Option<String>,
+    ) -> HttpResult<String> {
+        self.register(opts, cert, None).await
+    }
+
+    pub(super) async fn register(
+        &self,
+        opts: PairOptions,
+        cert: Option<String>,
+        digest: Option<String>,
     ) -> HttpResult<String> {
         let id = Uuid::new_v4().to_string();
         let admin = opts.scopes.contains(&Scope::Admin);
@@ -151,6 +163,14 @@ impl Devices {
                     internal(e)
                 }
             })?;
+        if let Some(digest) = digest {
+            sqlx::query("INSERT INTO surface_tokens(digest,device) VALUES(?,?)")
+                .bind(digest)
+                .bind(&id)
+                .execute(&mut *tx)
+                .await
+                .map_err(internal)?;
+        }
         audit(
             &mut tx,
             if admin {
@@ -198,6 +218,23 @@ impl Devices {
         Ok(lease)
     }
 
+    pub(super) async fn surface_token(&self, token: &str) -> HttpResult<Lease> {
+        if token.len() != 43 {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        let id: String = sqlx::query_scalar("SELECT device FROM surface_tokens WHERE digest=?")
+            .bind(spil_pki::fingerprint(token.as_bytes()))
+            .fetch_optional(&self.db)
+            .await
+            .map_err(internal)?
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let lease = self.lease(&id).await?;
+        if lease.device.scopes != [Scope::SurfacePress] {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        Ok(lease)
+    }
+
     pub(super) async fn seen(
         &self,
         id: &str,
@@ -231,7 +268,14 @@ impl Devices {
             .ok_or(StatusCode::NOT_FOUND)?;
         let mut device: DeviceInfo = serde_json::from_str(&info).map_err(internal)?;
         let event = if let Some(update) = update {
+            let native: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM surface_tokens WHERE device=?)")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(internal)?;
             if device.revoked
+                || (native && update.scopes != [Scope::SurfacePress])
                 || !device.scopes.contains(&Scope::SurfacePress)
                 || device.scopes.contains(&Scope::Admin)
                 || !surface(&update.scopes, &update.profiles, &update.buttons)

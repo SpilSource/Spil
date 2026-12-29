@@ -1,0 +1,18 @@
+$ErrorActionPreference = 'Stop'
+$agent = '{agent}'
+if (-not (Test-Path -LiteralPath $agent -PathType Leaf)) {{
+    throw "Agent not found: $agent"
+}}
+$programs = [Environment]::GetFolderPath('Programs')
+$path = Join-Path $programs 'Spil - {title}.lnk'
+if (Test-Path -LiteralPath $path) {{
+    throw "Shortcut already exists: $path"
+}}
+$shell = New-Object -ComObject WScript.Shell
+$link = $shell.CreateShortcut($path)
+$link.TargetPath = $agent
+$link.Arguments = '{press}'
+$link.Hotkey = '{hotkey}'
+$link.WindowStyle = 7
+$link.Save()
+Write-Output $path

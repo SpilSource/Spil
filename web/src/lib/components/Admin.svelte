@@ -6,6 +6,7 @@
   import AssetSources from './AssetSources.svelte';
   import ConnectorPanel from './connectors/ConnectorPanel.svelte';
   import DeviceDialog from './DeviceDialog.svelte';
+  import SurfaceToken from './SurfaceToken.svelte';
 
   let { session, exit }: { session: SessionInfo; exit: Snippet } = $props();
   const current = $derived(session.device?.id);
@@ -67,6 +68,7 @@
       <a class="action quiet" href="/">Deck</a>
       <a class="action" href="/?admin&editor">Deck editor</a>
       <a class="action" href="/?admin&audio">Audio setup</a>
+      <a class="action" href="/?admin&simulator">Surface simulator</a>
       {#if session.passkeys && supportsPasskeys()}
         <button class="action" disabled={registering} onclick={register}>Add passkey</button>
       {/if}
@@ -92,6 +94,9 @@
         </svg>
         Refresh
       </button>
+      {#if session.secured && !session.insecure}
+        <SurfaceToken refresh={load} />
+      {/if}
       <button
         class="action primary"
         onclick={() => {

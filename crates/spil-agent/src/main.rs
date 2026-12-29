@@ -3,6 +3,8 @@ mod cli;
 mod client;
 mod credentials;
 mod host;
+mod press;
+mod shortcuts;
 
 use std::time::Duration;
 
@@ -22,6 +24,8 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
 
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Press(args) => runtime()?.block_on(press::run(args))?,
+        Command::Shortcuts(args) => shortcuts::run(args)?,
         Command::Capabilities { json } => {
             let report =
                 capabilities::CapabilityReport::new(host::NAME, &host::platform().capabilities());

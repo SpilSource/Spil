@@ -98,6 +98,7 @@ pub fn parse(files: &Files) -> Result<Config, Error> {
                 }
             }
             "app-aliases.yaml" => config.app_aliases = decode(path, data)?,
+            "surfaces.yaml" => config.surfaces = decode(path, data)?,
             _ => return Err(crate::invalid(path, "unmanaged configuration path")),
         }
     }
@@ -134,6 +135,9 @@ pub fn canonical(config: &Config) -> Result<Files, Error> {
             "machines",
             &config.machines.values().collect::<Vec<_>>(),
         )?;
+    }
+    if !config.surfaces.is_empty() {
+        output.add("surfaces.yaml".into(), "surfaces", &config.surfaces)?;
     }
     if !config.app_aliases.is_empty() {
         output.add(

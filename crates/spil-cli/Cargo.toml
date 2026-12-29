@@ -15,6 +15,7 @@ anyhow.workspace = true
 cap-fs-ext.workspace = true
 cap-std.workspace = true
 clap = { workspace = true, features = ["env"] }
+futures-util.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
@@ -25,8 +26,12 @@ spil-config-files.workspace = true
 spil-fetch.workspace = true
 spil-media = { workspace = true, features = ["visual"] }
 spil-model.workspace = true
+spil-pki.workspace = true
+spil-protocol.workspace = true
 spil-resolve.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
+tokio-rustls.workspace = true
+tokio-tungstenite.workspace = true
 
 [dev-dependencies]
 axum.workspace = true

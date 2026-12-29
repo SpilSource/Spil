@@ -1,6 +1,8 @@
 # Spil
 
-Spil is a self-hosted control deck for browsers and PCs. **Milestone 7** adds
+Spil is a self-hosted control deck for browsers and PCs. **Milestone 8** adds
+[hotkeys and desktop launchers](docs/shortcuts.md), a [surface simulator](docs/surface-test.md)
+and [Rust](docs/surface-sdk.md) and [TypeScript](docs/surface-typescript.md) SDKs. Connect
 [OBS, Home Assistant, webhooks, Wake-on-LAN and external connectors](docs/connectors.md).
 Use [pages, profiles and automatic switching](docs/profiles.md) with the
 [tablet editor](docs/editor.md) and [Git-backed configuration](docs/config-cli.md). The default is
@@ -46,6 +48,8 @@ Navigation and automatic switching are independent on each tablet.
 Open **Connectors and machine groups** in HTTPS Admin to set vault secrets,
 review destinations and inspect live state keys. Try the
 [Rust counter example](docs/connector-sdk.md) without any external services.
+Use **Surface simulator** to try [custom layouts](docs/surface-layouts.md)
+or [test a manifest](docs/surface-test.md) with `spil surface test pad.json`.
 
 Open [the health endpoint](http://127.0.0.1:7420/api/health) to see
 `"status": "ok"` and the hub and protocol versions. The hub also serves its

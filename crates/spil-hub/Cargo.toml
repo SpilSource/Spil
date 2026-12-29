@@ -22,6 +22,7 @@ cap-fs-ext.workspace = true
 clap = { workspace = true, features = ["env"] }
 getrandom.workspace = true
 hyper-util.workspace = true
+image.workspace = true
 notify.workspace = true
 qrcode.workspace = true
 rovo.workspace = true
@@ -56,6 +57,7 @@ url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+spil-surface-sdk.workspace = true
 reqwest.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }
 futures-util.workspace = true

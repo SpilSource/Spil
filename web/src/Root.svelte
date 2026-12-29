@@ -13,6 +13,7 @@
   import Dialog from '$lib/components/Dialog.svelte';
   import Login from '$lib/components/Login.svelte';
   import Admin from '$lib/components/Admin.svelte';
+  import SurfaceSimulator from '$lib/components/simulator/SurfaceSimulator.svelte';
   import AudioPage from '$lib/components/audio/AudioPage.svelte';
   import Editor from '$lib/components/editor/Editor.svelte';
   import App from './App.svelte';
@@ -249,6 +250,16 @@
     {#key device.id}
       <AudioPage {device} {exit} {renew} setup />
     {/key}
+  {:else if admin && device && params.has('simulator')}
+    <main>
+      <nav class="account row spread">
+        <a class="action" href="/?admin">Admin</a>
+        {@render exit()}
+      </nav>
+      {#key device.id}
+        <SurfaceSimulator />
+      {/key}
+    </main>
   {:else if admin && device}
     <Admin {session} {exit} />
   {:else}

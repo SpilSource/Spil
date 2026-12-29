@@ -91,6 +91,12 @@ pub enum SurfaceError {
     EmptyGrid,
     #[error("bitmap display must have non-zero width and height")]
     EmptyBitmap,
+    #[error("bitmap display exceeds 256 pixels per dimension")]
+    OversizedBitmap,
+    #[error("invalid surface id, kind or control id")]
+    InvalidName,
+    #[error("expected 1 to 512 controls")]
+    ControlCount,
     #[error("duplicate control id {0}")]
     DuplicateControl(ControlId),
     #[error("control {0} has a zero-sized span")]
@@ -111,6 +117,21 @@ impl SurfaceDecl {
             DisplayTier::Bitmap { w: 0, .. } | DisplayTier::Bitmap { h: 0, .. }
         ) {
             return Err(SurfaceError::EmptyBitmap);
+        }
+        if matches!(self.display,DisplayTier::Bitmap{w,h} if w>256 || h>256) {
+            return Err(SurfaceError::OversizedBitmap);
+        }
+        if !(1..=512).contains(&self.controls.len()) {
+            return Err(SurfaceError::ControlCount);
+        }
+        let valid = |id: &str| {
+            (1..=128).contains(&id.len()) && id == id.trim() && !id.contains(char::is_control)
+        };
+        if !valid(self.id.as_str())
+            || !valid(&self.kind)
+            || self.controls.iter().any(|c| !valid(c.id.as_str()))
+        {
+            return Err(SurfaceError::InvalidName);
         }
         let mut seen = HashSet::new();
         for control in &self.controls {
@@ -156,6 +177,19 @@ mod tests {
             controls,
             display: DisplayTier::Rich,
         }
+    }
+
+    #[test]
+    fn oversized_display_and_ambiguous_names_fail_before_transport() {
+        let mut pad = surface(1, 1, vec![control("a", GridPos::cell(0, 0))]);
+        pad.display = DisplayTier::Bitmap { w: 257, h: 32 };
+        assert!(pad.validate().is_err());
+        pad.display = DisplayTier::Rich;
+        pad.controls[0].id = "a ".into();
+        assert!(pad.validate().is_err());
+        pad.controls[0].id = "a".into();
+        pad.kind = "pad\nv2".into();
+        assert!(pad.validate().is_err());
     }
 
     #[test]

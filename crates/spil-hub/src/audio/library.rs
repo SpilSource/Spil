@@ -142,7 +142,7 @@ impl Audio {
         Ok(())
     }
 
-    pub(super) async fn work<T: Send + 'static>(
+    pub(crate) async fn work<T: Send + 'static>(
         self: &Arc<Self>,
         f: impl FnOnce(&Self) -> HttpResult<T> + Send + 'static,
     ) -> HttpResult<T> {

@@ -18,8 +18,47 @@ use uuid::Uuid;
 use super::{HttpResult, HubSecurity, TlsPeer, devices::now, internal};
 use crate::{
     AppState,
-    api::devices::{BrowserPair, PairOptions, PairWindow},
+    api::devices::{BrowserPair, PairOptions, PairWindow, SurfaceTokenInfo},
 };
+
+pub(super) async fn surface_token(
+    State(hub): State<AppState>,
+    headers: HeaderMap,
+    Json(options): Json<PairOptions>,
+) -> HttpResult<Json<SurfaceTokenInfo>> {
+    let security = hub.security()?;
+    if security.insecure {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    security.admin(&headers).await?;
+    options.validate(&[])?;
+    if options.scopes != [Scope::SurfacePress] {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    security.limit("surface.issue", 12).await?;
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).map_err(internal)?;
+    let token = SecretString::new(BASE64_URL_SAFE_NO_PAD.encode(bytes));
+    let digest = spil_pki::fingerprint(token.expose().as_bytes());
+    let id = security
+        .devices
+        .register(options, None, Some(digest))
+        .await?;
+    Ok(Json(SurfaceTokenInfo {
+        id,
+        token,
+        fingerprint: security.fingerprint.clone(),
+    }))
+}
+
+impl HubSecurity {
+    pub(crate) async fn surface(&self, token: &str) -> HttpResult<super::Lease> {
+        if self.insecure {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        self.devices.surface_token(token).await
+    }
+}
 
 const WINDOW: Duration = Duration::from_secs(180);
 

@@ -210,6 +210,22 @@ impl HubSecurity {
             return false;
         }
         let path = request.uri().path();
+        if path == "/api/agent/press" {
+            return *request.method() == Method::POST
+                && !self.insecure
+                && request
+                    .extensions()
+                    .get::<TlsPeer>()
+                    .is_some_and(|p| p.fingerprint.is_some())
+                && !headers.contains_key(header::COOKIE)
+                && !headers.contains_key(header::ORIGIN);
+        }
+        if path.starts_with("/assets/sha256/") && headers.contains_key(header::AUTHORIZATION) {
+            return matches!(*request.method(), Method::GET | Method::HEAD)
+                && !self.insecure
+                && !headers.contains_key(header::COOKIE)
+                && !headers.contains_key(header::ORIGIN);
+        }
         // Pinned agent traffic may use the discovered IP rather than the
         // browser origin. Only enable the exception for actual mTLS clients.
         if (path == "/api/agent/assets" || path.starts_with("/assets/sha256/"))
@@ -222,7 +238,7 @@ impl HubSecurity {
             return matches!(*request.method(), Method::GET | Method::HEAD)
                 && !headers.contains_key(header::ORIGIN);
         }
-        if matches!(path, "/agent" | "/pair" | "/connector") {
+        if matches!(path, "/agent" | "/pair" | "/connector" | "/surface") {
             return !self.insecure && !headers.contains_key(header::ORIGIN);
         }
         let authority = headers
@@ -269,6 +285,9 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/logout", post(browser::logout))
         .route("/api/refresh", post(browser::refresh))
         .route("/api/devices", get(browser::list))
+        .route("/api/surfaces/token", post(pairing::surface_token))
+        .route("/api/agent/press", post(crate::layout::shortcut))
+        .route("/surface", get(crate::session::external))
         .route("/api/devices/revoke", post(browser::revoke))
         .route("/api/devices/update", post(browser::update))
         .route("/api/pair/open", post(pairing::open))

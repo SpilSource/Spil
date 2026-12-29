@@ -24,6 +24,7 @@ mod audio;
 mod config;
 mod connectors;
 mod layout;
+mod manifests;
 mod sources;
 
 const PASSWORD: &str = "correct horse battery staple";
@@ -245,6 +246,29 @@ async fn certificate_pin_and_machine_are_required_and_revocation_ends_the_socket
     assert!(client_async(&pair_url, open(None).await).await.is_err());
     let key = key.to_der();
     let identity = Some((cert.as_slice(), key.as_slice()));
+    layout::configure(&hub,&admin,json!({
+        "buttons":{"lamp":{"id":"lamp","actions":[{"connector":"mock","action":"toggle","params":{"key":"lamp"}}]}},
+        "pages":{"home":{"id":"home","placements":[{"button":"lamp","at":{"col":0,"row":0}}]}},
+        "profiles":{"desktop":{"id":"desktop","home":"home"}}
+    })).await;
+    let shortcut = |profile: &str| {
+        let body = json!({"profile":profile,"button":"lamp"}).to_string();
+        let request = format!(
+            "POST /api/agent/press HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let tls = open(identity);
+        async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let mut connection = tls.await;
+            connection.write_all(request.as_bytes()).await.unwrap();
+            let mut result = [0; 12];
+            connection.read_exact(&mut result).await.unwrap();
+            String::from_utf8_lossy(&result).to_string()
+        }
+    };
+    assert_eq!(shortcut("desktop").await, "HTTP/1.1 204");
+    assert_eq!(shortcut("unknown").await, "HTTP/1.1 404");
     let hello = |name: &str| {
         Message::text(json!({"jsonrpc":"2.0","id":1,"method":"session.hello","params":{
         "kind":name,"node_version":"test","protocol_version":1,"role":"agent","credential":{"type":"client_certificate"},
@@ -501,6 +525,7 @@ async fn certificate_pin_and_machine_are_required_and_revocation_ends_the_socket
             .status(),
         204
     );
+    assert_eq!(shortcut("desktop").await, "HTTP/1.1 401");
     assert!(!matches!(
         tokio::time::timeout(Duration::from_secs(2), agent.next())
             .await

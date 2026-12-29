@@ -4762,6 +4762,7 @@ dependencies = [
  "spil-agent-core",
  "spil-connectors",
  "spil-discovery",
+ "spil-model",
  "spil-pair",
  "spil-pki",
  "spil-platform",
@@ -4840,6 +4841,7 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "clap",
+ "futures-util",
  "reqwest",
  "serde",
  "serde-saphyr",
@@ -4850,9 +4852,13 @@ dependencies = [
  "spil-fetch",
  "spil-media",
  "spil-model",
+ "spil-pki",
+ "spil-protocol",
  "spil-resolve",
  "tempfile",
  "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
 ]
 
 [[package]]
@@ -4981,6 +4987,7 @@ dependencies = [
  "getrandom 0.4.4",
  "http-body-util",
  "hyper-util",
+ "image",
  "notify",
  "qrcode",
  "reqwest",
@@ -5002,6 +5009,7 @@ dependencies = [
  "spil-pki",
  "spil-protocol",
  "spil-resolve",
+ "spil-surface-sdk",
  "spil-vault",
  "sqlx",
  "subtle",
@@ -5142,6 +5150,19 @@ dependencies = [
 [[package]]
 name = "spil-surface-sdk"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "serde_json",
+ "spil-pki",
+ "spil-protocol",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite 0.30.0",
+ "url",
+]
 
 [[package]]
 name = "spil-vault"

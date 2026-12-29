@@ -60,7 +60,7 @@ async fn until(screen: &mut Screen, method: &str) -> Value {
     unreachable!("expected {method}")
 }
 
-async fn configure(hub: &Server, cookie: &str, config: Value) {
+pub(super) async fn configure(hub: &Server, cookie: &str, config: Value) {
     let view: Value = hub.get("config", cookie).await.json().await.unwrap();
     let mut draft = json!({"base":view["revision"],"config":config});
     let plan: Value = hub

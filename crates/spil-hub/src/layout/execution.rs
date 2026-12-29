@@ -14,6 +14,41 @@ use crate::{AppState, config::Revision, security::HttpResult};
 const OFFLINE: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
 const STALE: StatusCode = StatusCode::CONFLICT;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Shortcut {
+    profile: spil_model::id::ProfileId,
+    button: spil_model::id::ButtonId,
+}
+
+pub(crate) async fn shortcut(
+    axum::extract::State(hub): axum::extract::State<AppState>,
+    axum::Extension(peer): axum::Extension<crate::security::TlsPeer>,
+    axum::Json(input): axum::Json<Shortcut>,
+) -> HttpResult<StatusCode> {
+    let security = hub.security()?;
+    let lease = security.certificate(&peer).await?;
+    if !hub
+        .pc
+        .as_ref()
+        .is_some_and(|pc| pc.members().contains(&lease.device.name))
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    security.limit("agent.press", 240).await?;
+    let revision = hub.editor()?.active.borrow().clone();
+    // Flattening also removes unplaced and profile-deleted buttons.
+    let view = spil_model::profile::flatten(&revision.config, &input.profile)
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let button = view
+        .buttons
+        .get(&input.button)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    security.audit("agent.press", &lease.device.id).await?;
+    test(&hub, &revision, button).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 struct Job {
     hub: AppState,
     revision: Arc<Revision>,

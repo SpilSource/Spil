@@ -24,6 +24,7 @@ const INTERNAL: StatusCode = StatusCode::INTERNAL_SERVER_ERROR;
 
 #[derive(Debug)]
 pub(crate) struct Editor {
+    pub(crate) grants: crate::session::Grants,
     pub(crate) connectors: Arc<crate::connectors::Registry>,
     pub(crate) scheduler: crate::layout::Scheduler,
     data: Mutex<Data>,
@@ -88,6 +89,7 @@ impl AppState {
     pub fn with_config(mut self, root: &Path, private: &Path) -> Result<Self, Error> {
         let ws = Workspace::open(root, private)?;
         let editor = Arc::new(Editor {
+            grants: Default::default(),
             connectors: crate::connectors::Registry::new(&self),
             scheduler: Default::default(),
             data: Mutex::new(Data { ws, error: None }),

@@ -1,4 +1,7 @@
 mod access;
+mod display;
+mod grants;
+pub(crate) use grants::Grants;
 mod surface;
 
 use std::sync::Arc;
@@ -49,7 +52,53 @@ pub(crate) async fn upgrade(
     upgrade
         .max_message_size(64 * 1024)
         .max_frame_size(64 * 1024)
-        .on_upgrade(move |socket| serve(socket, state, lease))
+        .on_upgrade(move |socket| serve(socket, state, lease, None))
+}
+
+pub(crate) async fn external(
+    State(hub): State<AppState>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> HttpResponse {
+    let Ok(security) = hub.security() else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    if security.insecure
+        || headers.contains_key(header::COOKIE)
+        || headers.contains_key(header::ORIGIN)
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if let Err(code) = security.limit("surface.hello", 120).await {
+        return code.into_response();
+    }
+    upgrade
+        .max_frame_size(64 * 1024)
+        .max_message_size(64 * 1024)
+        .on_upgrade(move |mut socket| async move {
+            let Ok(Some(Ok(Frame::Text(text)))) =
+                timeout(Duration::from_secs(8), socket.recv()).await
+            else {
+                return;
+            };
+            let Ok(Message::Request(request)) = serde_json::from_str(&text) else {
+                return;
+            };
+            if request.method != SessionHello::NAME {
+                return;
+            }
+            let Ok(hello) = methods::request_params::<SessionHello>(&request) else {
+                return;
+            };
+            let Some(spil_protocol::Credential::Bearer { token }) = hello.credential else {
+                return;
+            };
+            let Ok(security) = hub.security() else { return };
+            let Ok(lease) = security.surface(token.expose()).await else {
+                return;
+            };
+            serve(socket, hub, Some(lease), Some(request)).await;
+        })
 }
 
 // A Host controlled by another origin (e.g. after a DNS change) must not
@@ -90,14 +139,28 @@ fn origin_allowed(headers: &HeaderMap) -> bool {
         })
 }
 
-async fn serve(mut socket: WebSocket, hub: AppState, mut lease: Option<Lease>) {
+async fn serve(
+    mut socket: WebSocket,
+    hub: AppState,
+    mut lease: Option<Lease>,
+    first: Option<Request>,
+) {
     let mut client = Session {
+        grant: None,
+        external: first.is_some(),
         device: lease.as_ref().map(|l| l.device.clone()),
         connected: std::time::Instant::now(),
         hub,
         surface: None,
         subscription: None,
         layout: None,
+    };
+    let mut welcome = match first {
+        Some(request) => match client.hello(request).await {
+            Ok(messages) => Some(messages),
+            Err(_) => return,
+        },
+        None => None,
     };
     let deadline = sleep(Duration::from_secs(10));
     let invalidated = async {
@@ -111,6 +174,7 @@ async fn serve(mut socket: WebSocket, hub: AppState, mut lease: Option<Lease>) {
         let output = tokio::select! {
             biased;
             ()=&mut invalidated=>break,
+            _=std::future::ready(()), if welcome.is_some()=>Ok(welcome.take().unwrap_or_default()),
             _ = &mut deadline, if client.subscription.is_none() => break,
             change = Layout::wait(&mut client.layout) => {
                 let Some(change)=change else {break};
@@ -155,6 +219,8 @@ async fn next_event(subscription: &mut Option<Subscription>) -> Option<Arc<Event
 }
 
 struct Session {
+    grant: Option<Arc<grants::FrameAssets>>,
+    external: bool,
     hub: AppState,
     device: Option<DeviceInfo>,
     connected: std::time::Instant,
@@ -269,7 +335,7 @@ impl Session {
         }
         let hello = methods::request_params::<SessionHello>(&request)
             .map_err(|_| ErrorObject::invalid_params("invalid hello"))?;
-        if hello.role != Role::Surface || hello.credential.is_some() {
+        if hello.role != Role::Surface || hello.credential.is_some() != self.external {
             return Err(ErrorObject::new(
                 code::FORBIDDEN,
                 "expected a surface session",
@@ -282,7 +348,10 @@ impl Session {
             .surfaces
             .try_into()
             .map_err(|_| ErrorObject::invalid_params("declare one surface"))?;
-        let surface = Surface::new(layout)?;
+        if self.external && hello.kind != layout.kind {
+            return Err(ErrorObject::invalid_params("kind does not match manifest"));
+        }
+        let surface = Surface::new(layout, self.external || hello.kind == "simulator")?;
         if surface.configured() && (self.device.is_none() || self.hub.config.is_none()) {
             return Err(ErrorObject::new(
                 code::FORBIDDEN,
@@ -333,8 +402,13 @@ impl Session {
                 InputEventNotification::NAME => {
                     if let Ok(input) =
                         methods::notification_params::<InputEventNotification>(&notification)
-                        && let Some(index) = surface.input(input)
+                        && let Some((index, gesture)) = surface.input(input)
                     {
+                        if let Some(change) =
+                            layout.paginate(index, gesture == surface::Gesture::Hold)
+                        {
+                            return self.changed(change).await;
+                        }
                         layout.press(&self.hub, index).await;
                     }
                 }
@@ -360,7 +434,7 @@ impl Session {
             InputEventNotification::NAME => {
                 if let Ok(input) =
                     methods::notification_params::<InputEventNotification>(&notification)
-                    && let Some(index) = surface.input(input)
+                    && let Some((index, _)) = surface.input(input)
                     && allowed(self.device.as_ref(), surface.pc(), index)
                 {
                     if surface.pc() {
@@ -387,7 +461,9 @@ impl Session {
         let layout = self.layout.as_mut().ok_or_else(hub_unavailable)?;
         let surface = self.surface.as_mut().ok_or_else(hub_unavailable)?;
         let sub = self.subscription.as_ref().ok_or_else(hub_unavailable)?;
-        let update = layout.refresh(&self.hub, &sub.snapshot, change).await;
+        let update = layout
+            .refresh(&self.hub, &sub.snapshot, change, surface.manifest())
+            .await;
         if update.reset {
             surface.reset();
         } else if update.cancel {
@@ -397,9 +473,17 @@ impl Session {
         if let Some(info) = update.info {
             messages.push(notify::<methods::LayoutChanged>(&info)?);
         }
-        if let Some(diff) =
-            surface.render(|index, _, _| layout.control(index), &sub.snapshot, None)?
+        if let Some(diff) = surface
+            .configured_diff(&self.hub, layout, &sub.snapshot)
+            .await?
         {
+            if surface.manifest().is_some() {
+                let device = self.device.as_ref().ok_or_else(hub_unavailable)?;
+                let editor = self.hub.editor().map_err(|_| hub_unavailable())?;
+                self.grant = editor
+                    .grants
+                    .publish(device, layout.revision(), surface.contents());
+            }
             messages.push(notify::<RenderDiffNotification>(&diff)?);
         }
         Ok(messages)

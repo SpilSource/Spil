@@ -14,6 +14,9 @@ impl Config {
     pub fn validate(&self) -> Result<(), Vec<ValidationError>> {
         let mut errors = self.validate_connectors().err().unwrap_or_default();
         self.check_keys(&mut errors);
+        if let Err(issues) = self.surfaces.validate(self) {
+            errors.extend(issues)
+        }
         for (key, button) in &self.buttons {
             self.check_button(key.as_str(), button, &mut errors);
         }

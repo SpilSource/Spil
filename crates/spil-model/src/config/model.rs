@@ -11,6 +11,7 @@ use crate::id::{ButtonId, ConnectorId, ContextId, MachineGroupId, PageId, Profil
 use crate::machine::{AppAliases, MachineGroup};
 use crate::page::Page;
 use crate::profile::Profile;
+use crate::surface::SurfaceLayouts;
 
 /// Everything a Spil hub loads from its config directory, keyed by object id.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -37,6 +38,9 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "AppAliases::is_empty")]
     #[ts(optional, as = "Option<AppAliases>")]
     pub app_aliases: AppAliases,
+    #[serde(default, skip_serializing_if = "SurfaceLayouts::is_empty")]
+    #[ts(optional, as = "Option<SurfaceLayouts>")]
+    pub surfaces: SurfaceLayouts,
 }
 
 impl Config {

@@ -1,5 +1,6 @@
 //! A configured surface owns its navigation and gestures, never the underlying state.
 mod execution;
+mod manifest;
 mod navigation;
 mod render;
 mod scheduler;
@@ -22,6 +23,7 @@ use spil_protocol::{
 use tokio::sync::{mpsc, watch};
 
 use crate::{AppState, api::devices::DeviceInfo, config::Revision};
+pub(crate) use execution::shortcut;
 pub(crate) use execution::test;
 use navigation::Navigation;
 use render::Frame;
@@ -30,6 +32,7 @@ use snapshot::Snapshot;
 
 pub(crate) enum Change {
     Reset,
+    Sheet(usize),
     State,
     Select(LayoutSelect),
     Step(ActionStep),
@@ -54,6 +57,7 @@ pub(crate) struct Layout {
     defer: bool,
     snapshot: Snapshot,
     frame: Option<Frame>,
+    sheet: usize,
     activities: BTreeMap<ButtonId, Activity>,
     feedback_until: BTreeMap<ButtonId, Instant>,
     send: mpsc::Sender<Change>,
@@ -97,6 +101,7 @@ impl Layout {
             defer: true,
             snapshot: Snapshot::default(),
             frame: None,
+            sheet: 0,
             activities: BTreeMap::new(),
             feedback_until: BTreeMap::new(),
             send,
@@ -137,6 +142,7 @@ impl Layout {
             Change::Select(LayoutSelect::Pin { profile }) => {
                 nav.pin(config, profile.as_deref());
             }
+            Change::Sheet(sheet) => self.sheet = sheet,
             Change::Select(LayoutSelect::Settings { auto, defer }) => {
                 self.auto = auto;
                 self.defer = defer;
@@ -165,16 +171,26 @@ impl Layout {
         hub: &AppState,
         studio: &StateSnapshot,
         change: Change,
+        manifest: Option<&spil_protocol::SurfaceDecl>,
     ) -> Update {
         let revision = self.revision.borrow_and_update().clone();
         let reload = self.frame.is_none() || revision.id != self.current.id;
-        let reset = reload || matches!(change, Change::Reset);
+        let reset = reload || matches!(change, Change::Reset | Change::Sheet(_));
         let snapshot = Snapshot::capture(hub, &revision.config, studio).await;
         let cancel = snapshot != self.snapshot;
         self.snapshot = snapshot;
         if reload {
             let pinned = self.nav.as_ref().is_some_and(Navigation::pinned);
-            let preferred = self.nav.as_ref().map(|n| n.profile().as_str());
+            let prior = self.nav.as_ref().map(|n| n.profile().as_str());
+            let preferred = if pinned {
+                prior
+            } else {
+                manifest
+                    .and_then(|m| revision.config.surfaces.select(&self.device.id, &m.kind))
+                    .and_then(|l| l.profile.as_ref())
+                    .map(|p| p.as_str())
+                    .or(prior)
+            };
             let allowed: Vec<_> = revision
                 .config
                 .profiles
@@ -222,7 +238,7 @@ impl Layout {
                 .and_then(|n| flatten(&self.current.config, n.profile()).ok())
                 .unwrap_or_else(|| self.current.config.clone());
         }
-        let frame = Frame::build(
+        let mut frame = Frame::build(
             &self.view,
             self.nav.as_ref(),
             &self.device,
@@ -231,11 +247,17 @@ impl Layout {
             self.auto,
             self.defer,
         );
-        let changed = reset || self.frame.as_ref().is_none_or(|old| old.info != frame.info);
         let moved = self
             .frame
             .as_ref()
             .is_some_and(|old| old.info.page != frame.info.page);
+        if reload || switched || moved {
+            self.sheet = 0
+        }
+        if let (Some(manifest), Some(nav)) = (manifest, &self.nav) {
+            frame.project(&self.view, nav, &self.device.id, manifest, &mut self.sheet);
+        }
+        let changed = reset || self.frame.as_ref().is_none_or(|old| old.info != frame.info);
         let update = Update {
             reset: reset || switched || moved,
             cancel,
@@ -245,11 +267,28 @@ impl Layout {
         update
     }
 
+    pub(crate) fn paginate(&self, index: usize, hold: bool) -> Option<Change> {
+        let frame = self.frame.as_ref()?;
+        if frame.sheets < 2 || !(frame.more == Some(index) || (frame.more.is_none() && hold)) {
+            return None;
+        }
+        let step = if hold && frame.more.is_some() {
+            frame.sheets - 1
+        } else {
+            1
+        };
+        Some(Change::Sheet((self.sheet + step) % frame.sheets))
+    }
+
     pub(crate) fn control(&self, index: usize) -> ControlContent {
         self.frame
             .as_ref()
             .and_then(|f| f.controls.get(&index))
             .cloned()
             .unwrap_or(ControlContent::Clear)
+    }
+
+    pub(crate) fn revision(&self) -> &Arc<Revision> {
+        &self.current
     }
 }

@@ -19,6 +19,7 @@ import type {
   PairWindow,
   SessionInfo,
   SoundPad,
+  SurfaceTokenInfo,
 } from '../src/lib/gen';
 
 const password = 'test-only admin password';
@@ -269,6 +270,45 @@ test('configured tablet defers an automatic switch, renders an inherited dock an
   await expect(page.getByRole('button', { name: 'Light: true' })).toBeEnabled();
   await click('Unpin');
   await expect(profile).toHaveValue('live');
+  await page.goto(`${origin}/?admin&simulator`);
+  await click('Connect');
+  await click('Light: true');
+  await expect(page.getByRole('button', { name: 'Light: false' })).toBeEnabled();
+  await click('Disconnect');
+  const manifest = await page.getByLabel('Manifest (JSON)').inputValue();
+  await page.getByRole('link', { name: 'Admin', exact: true }).click();
+  await click('New surface token');
+  await page.getByLabel('Surface name').fill('CLI pad');
+  await page.getByLabel('Profile IDs').fill('desk');
+  await page.getByLabel('Button IDs').fill('light');
+  const issued = page.waitForResponse('**/api/surfaces/token');
+  await click('Generate token');
+  const credentials = (await (await issued).json()) as SurfaceTokenInfo;
+  await expect(page.getByRole('heading', { name: 'Connect CLI pad' })).toBeVisible();
+  await click('Done');
+  const folder = await mkdtemp(resolve(tmpdir(), 'spil-pad-'));
+  try {
+    const file = resolve(folder, 'pad.json');
+    await writeFile(file, manifest);
+    const probe = spawn(
+      resolve('../target/debug/spil'),
+      [
+        'surface',
+        'test',
+        file,
+        '--hub',
+        `127.0.0.1:${new URL(origin).port}`,
+        '--fingerprint',
+        credentials.fingerprint,
+      ],
+      {
+        env: { ...process.env, SPIL_SURFACE_TOKEN: credentials.token },
+      },
+    );
+    expect((await once(probe, 'exit'))[0]).toBe(0);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test('HTTPS admin, passkey, scoped QR pairing and live revocation', async ({
