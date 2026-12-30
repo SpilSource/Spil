@@ -1,0 +1,4 @@
+id: main
+placements:
+  - button: toggle
+    at: {col: 0, row: 0}

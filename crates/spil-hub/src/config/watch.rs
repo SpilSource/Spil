@@ -27,6 +27,8 @@ pub(super) fn start(root: PathBuf, editor: Weak<Editor>) {
                                     | "machines.yaml"
                                     | "app-aliases.yaml"
                                     | "surfaces.yaml"
+                                    | "templates.yaml"
+                                    | "spil.lock"
                                     | "assets.lock.yaml"
                             )
                         )

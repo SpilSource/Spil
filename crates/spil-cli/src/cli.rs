@@ -28,6 +28,8 @@ pub(crate) struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
+    /// Inspect, review, install or export Git templates
+    Templates(crate::templates::Templates),
     /// Validate and exercise a surface manifest
     Surface(crate::surface::Surface),
     /// Check that the hub is reachable and healthy

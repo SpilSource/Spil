@@ -51,6 +51,8 @@ pub fn diff(before: &Config, after: &Config) -> Vec<Change> {
         "pages",
         "profiles",
         "surfaces",
+        "template_locks",
+        "templates",
     ] {
         compare(
             format!("/{kind}"),

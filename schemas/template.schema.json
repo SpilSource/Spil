@@ -1,0 +1,269 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TemplateManifest",
+  "description": "`template.yaml`. Declare requirements by connector ID and inputs by placeholder name.",
+  "type": "object",
+  "properties": {
+    "connectors": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "maxProperties": 256,
+      "propertyNames": {
+        "maxLength": 128,
+        "pattern": "^[a-z0-9][a-z0-9_-]*$"
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/TemplateInput"
+      },
+      "default": {},
+      "maxProperties": 256,
+      "propertyNames": {
+        "maxLength": 128,
+        "pattern": "^[a-z0-9][a-z0-9_-]*$"
+      }
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 256,
+      "minLength": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "version"
+  ],
+  "$defs": {
+    "AssetHash": {
+      "description": "Content hash: `sha256:` followed by 64 lowercase hex digits.",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "AssetPath": {
+      "description": "Repo-relative path under `assets/` with a lowercase media extension.",
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^assets/([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.(png|jpe?g|webp|gif|svg|wav|ogg|mp3|flac)$"
+    },
+    "AssetRef": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "$ref": "#/$defs/AssetHash"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "asset"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "$ref": "#/$defs/AssetHash"
+            },
+            "url": {
+              "$ref": "#/$defs/AssetUrl"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "url"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/AssetPath"
+            },
+            "sha256": {
+              "$ref": "#/$defs/AssetHash"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "description": "Shorthand for the map form: a hash, an http(s) URL or an `assets/` path.",
+          "type": "string",
+          "pattern": "^(sha256:[0-9a-f]{64}|https?://.+|assets/.+)$"
+        }
+      ]
+    },
+    "AssetUrl": {
+      "description": "Absolute https or http URL without userinfo or fragment.",
+      "type": "string",
+      "format": "uri",
+      "maxLength": 2048,
+      "pattern": "^https?://"
+    },
+    "StatePath": {
+      "description": "Fully qualified state key `<source>.<key>`, e.g. `desk-pc.os` or `ha.sensor.co2`.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*\\.[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
+    },
+    "TemplateInput": {
+      "description": "A missing default makes the input required. No coercion or untyped object inputs.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "default": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "type": {
+              "type": "string",
+              "const": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "default": {
+              "type": "number",
+              "format": "double"
+            },
+            "max": {
+              "type": "number",
+              "format": "double"
+            },
+            "min": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "number"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "default": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "bool"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "default": {
+              "type": "string",
+              "maxLength": 4096,
+              "minLength": 1
+            },
+            "type": {
+              "type": "string",
+              "const": "enum"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 256,
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "values"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "default": {
+              "$ref": "#/$defs/StatePath"
+            },
+            "type": {
+              "type": "string",
+              "const": "state"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "default": {
+              "type": "string",
+              "maxLength": 255,
+              "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$"
+            },
+            "domain": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^[a-z0-9_]+$"
+            },
+            "type": {
+              "type": "string",
+              "const": "entity"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "default": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "type": {
+              "type": "string",
+              "const": "asset"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    }
+  }
+}

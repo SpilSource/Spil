@@ -43,6 +43,7 @@ spil-pair.workspace = true
 spil-pki.workspace = true
 spil-protocol.workspace = true
 spil-resolve.workspace = true
+spil-templates.workspace = true
 spil-vault.workspace = true
 sqlx.workspace = true
 subtle.workspace = true

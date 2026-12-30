@@ -1,6 +1,8 @@
 # Spil
 
-Spil is a self-hosted control deck for browsers and PCs. **Milestone 8** adds
+Spil is a self-hosted control deck for browsers and PCs. **Milestone 9** adds
+[Git templates](docs/templates.md) with typed inputs, action review and profile export.
+Control it with
 [hotkeys and desktop launchers](docs/shortcuts.md), a [surface simulator](docs/surface-test.md)
 and [Rust](docs/surface-sdk.md) and [TypeScript](docs/surface-typescript.md) SDKs. Connect
 [OBS, Home Assistant, webhooks, Wake-on-LAN and external connectors](docs/connectors.md).

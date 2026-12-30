@@ -42,7 +42,13 @@ fn config(path: &str) -> bool {
     let Some((collection, rest)) = path.split_once('/') else {
         return matches!(
             path,
-            "contexts.yaml" | "machines.yaml" | "app-aliases.yaml" | "surfaces.yaml" | LOCK
+            "contexts.yaml"
+                | "machines.yaml"
+                | "app-aliases.yaml"
+                | "surfaces.yaml"
+                | "templates.yaml"
+                | "spil.lock"
+                | LOCK
         );
     };
     matches!(collection, "buttons" | "pages" | "profiles" | "connectors")

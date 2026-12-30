@@ -1,4 +1,5 @@
 //! A single configuration writer shared by the watcher and authenticated editor.
+mod templates;
 mod watch;
 
 use crate::{AppState, security::HttpResult};
@@ -67,6 +68,7 @@ struct ConfigTest {
 }
 
 pub(crate) fn export(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    templates::export(cfg)?;
     ConfigView::export_all(cfg)?;
     ConfigDraft::export_all(cfg)?;
     ConfigPlan::export_all(cfg)?;
@@ -83,6 +85,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/config/undo", post(undo))
         .route("/api/config/test", post(test))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
+        .merge(templates::routes())
 }
 
 impl AppState {
@@ -269,6 +272,11 @@ async fn authorize(
     let revision = hub.editor()?.active.borrow().clone();
     if revision.id != base {
         return Err(StatusCode::CONFLICT);
+    }
+    if config.templates != revision.config.templates
+        || config.template_locks != revision.config.template_locks
+    {
+        return Err(StatusCode::FORBIDDEN);
     }
     if config.connectors != revision.config.connectors {
         if security.insecure {

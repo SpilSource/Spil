@@ -29,6 +29,7 @@ spil-model.workspace = true
 spil-pki.workspace = true
 spil-protocol.workspace = true
 spil-resolve.workspace = true
+spil-templates.workspace = true
 tokio = { workspace = true, features = ["time"] }
 tokio-rustls.workspace = true
 tokio-tungstenite.workspace = true

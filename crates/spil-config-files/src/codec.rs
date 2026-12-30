@@ -99,6 +99,8 @@ pub fn parse(files: &Files) -> Result<Config, Error> {
             }
             "app-aliases.yaml" => config.app_aliases = decode(path, data)?,
             "surfaces.yaml" => config.surfaces = decode(path, data)?,
+            "templates.yaml" => config.templates = decode(path, data)?,
+            "spil.lock" => config.template_locks = decode(path, data)?,
             _ => return Err(crate::invalid(path, "unmanaged configuration path")),
         }
     }
@@ -138,6 +140,10 @@ pub fn canonical(config: &Config) -> Result<Files, Error> {
     }
     if !config.surfaces.is_empty() {
         output.add("surfaces.yaml".into(), "surfaces", &config.surfaces)?;
+    }
+    if !config.templates.is_empty() {
+        output.add("templates.yaml".into(), "templates", &config.templates)?;
+        output.add("spil.lock".into(), "spil.lock", &config.template_locks)?;
     }
     if !config.app_aliases.is_empty() {
         output.add(

@@ -201,6 +201,11 @@ fn audit_url(url: &Url) -> String {
     )
 }
 
+/// Validate a complete DNS answer before pinning another public-only transport.
+pub fn check_public(addresses: &[SocketAddr]) -> Result<(), ErrorKind> {
+    policy::Target::Public.check(addresses, &local_addresses()?)
+}
+
 fn local_addresses() -> Result<HashSet<IpAddr>, ErrorKind> {
     let mut own = HashSet::new();
     for nic in if_addrs::get_if_addrs().map_err(|_| ErrorKind::Interfaces)? {

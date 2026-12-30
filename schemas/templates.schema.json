@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TemplateLinks",
+  "type": "object",
+  "additionalProperties": {
+    "$ref": "#/$defs/TemplateLink"
+  },
+  "$defs": {
+    "TemplateLink": {
+      "type": "object",
+      "properties": {
+        "inputs": {
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "source"
+      ]
+    }
+  }
+}

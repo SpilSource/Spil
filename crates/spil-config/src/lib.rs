@@ -296,7 +296,9 @@ impl Workspace {
         self.check(base)?;
         let parent = spil_history::parent(&self.root, base)?.ok_or(Error::Conflict)?;
         let previous = disk::parse(&spil_history::snapshot(&self.root, &parent)?)?;
-        Ok(previous.connectors != self.active.connectors)
+        Ok(previous.connectors != self.active.connectors
+            || previous.templates != self.active.templates
+            || previous.template_locks != self.active.template_locks)
     }
 
     pub fn undo(&mut self, base: &str, actor: &str) -> Result<String, Error> {

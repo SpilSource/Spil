@@ -6,10 +6,12 @@ use crate::button::Button;
 use crate::config::Config;
 use crate::connector::Connector;
 use crate::context::Context;
+use crate::links::{TemplateLink, TemplateLock};
 use crate::machine::{AppAliases, MachineGroup};
 use crate::page::Page;
 use crate::profile::Profile;
 use crate::surface::SurfaceLayouts;
+use std::collections::BTreeMap;
 
 /// JSON Schemas for each kind of config file, keyed by the file kind.
 ///
@@ -26,6 +28,21 @@ pub fn json_schemas() -> Vec<(&'static str, Schema)> {
             titled(schema_for!(Vec<MachineGroup>), "Machines"),
         ),
         ("app-aliases", titled(schema_for!(AppAliases), "AppAliases")),
+        (
+            "templates",
+            titled(schema_for!(BTreeMap<String,TemplateLink>), "TemplateLinks"),
+        ),
+        (
+            "template",
+            titled(
+                schema_for!(crate::template::TemplateManifest),
+                "TemplateManifest",
+            ),
+        ),
+        (
+            "spil.lock",
+            titled(schema_for!(BTreeMap<String,TemplateLock>), "TemplateLocks"),
+        ),
         (
             "surfaces",
             titled(schema_for!(SurfaceLayouts), "SurfaceLayouts"),
@@ -45,6 +62,7 @@ fn titled(mut schema: Schema, title: &str) -> Schema {
 /// Writes TypeScript declarations for every root config type and its dependencies.
 pub fn export_typescript(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     Config::export_all(cfg)?;
+    crate::template::TemplateManifest::export_all(cfg)?;
     Button::export_all(cfg)?;
     Page::export_all(cfg)?;
     Profile::export_all(cfg)?;
@@ -81,6 +99,9 @@ mod tests {
                 "contexts",
                 "machines",
                 "app-aliases",
+                "templates",
+                "template",
+                "spil.lock",
                 "surfaces",
                 "assets.lock"
             ]

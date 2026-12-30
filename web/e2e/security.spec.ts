@@ -286,6 +286,12 @@ test('configured tablet defers an automatic switch, renders an inherited dock an
   const credentials = (await (await issued).json()) as SurfaceTokenInfo;
   await expect(page.getByRole('heading', { name: 'Connect CLI pad' })).toBeVisible();
   await click('Done');
+  await page.getByText('Templates', { exact: true }).click();
+  await page.getByText('Export profile', { exact: true }).click();
+  await page.getByLabel('Export name').fill('tablet');
+  await click('Export template');
+  await expect(page.getByRole('link', { name: 'Download template.yaml' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download buttons/light.yaml' })).toBeVisible();
   const folder = await mkdtemp(resolve(tmpdir(), 'spil-pad-'));
   try {
     const file = resolve(folder, 'pad.json');

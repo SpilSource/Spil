@@ -17,10 +17,10 @@ use crate::page::{GridSize, Page, Placement};
 pub struct ProfileOverlay {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(optional, as = "Option<BTreeMap<PageId, PageOverride>>")]
-    pages: BTreeMap<PageId, PageOverride>,
+    pub(crate) pages: BTreeMap<PageId, PageOverride>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(optional, as = "Option<BTreeMap<ButtonId, ButtonOverride>>")]
-    buttons: BTreeMap<ButtonId, ButtonOverride>,
+    pub(crate) buttons: BTreeMap<ButtonId, ButtonOverride>,
 }
 
 // Only absence produces the outer None. A present null must deserialize
@@ -31,7 +31,7 @@ fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Optio
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(default, deny_unknown_fields)]
-struct PageOverride {
+pub(crate) struct PageOverride {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     remove: bool,
@@ -47,12 +47,12 @@ struct PageOverride {
     #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Vec<Placement>")]
     #[ts(optional)]
-    placements: Option<Vec<Placement>>,
+    pub(crate) placements: Option<Vec<Placement>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(default, deny_unknown_fields)]
-struct ButtonOverride {
+pub(crate) struct ButtonOverride {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     remove: bool,
@@ -68,7 +68,7 @@ struct ButtonOverride {
     #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Vec<ActionStep>")]
     #[ts(optional)]
-    actions: Option<Vec<ActionStep>>,
+    pub(crate) actions: Option<Vec<ActionStep>>,
     #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "PressPolicy")]
     #[ts(optional)]
@@ -82,7 +82,7 @@ struct ButtonOverride {
     #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Vec<Variant>")]
     #[ts(optional)]
-    variants: Option<Vec<Variant>>,
+    pub(crate) variants: Option<Vec<Variant>>,
 }
 
 impl ProfileOverlay {

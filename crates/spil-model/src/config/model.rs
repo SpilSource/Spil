@@ -8,6 +8,7 @@ use crate::button::{ActionStep, Button, Invoke};
 use crate::connector::Connector;
 use crate::context::Context;
 use crate::id::{ButtonId, ConnectorId, ContextId, MachineGroupId, PageId, ProfileId};
+use crate::links::{TemplateLink, TemplateLock};
 use crate::machine::{AppAliases, MachineGroup};
 use crate::page::Page;
 use crate::profile::Profile;
@@ -41,6 +42,12 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "SurfaceLayouts::is_empty")]
     #[ts(optional, as = "Option<SurfaceLayouts>")]
     pub surfaces: SurfaceLayouts,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<BTreeMap<String,TemplateLink>>")]
+    pub templates: BTreeMap<String, TemplateLink>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<BTreeMap<String,TemplateLock>>")]
+    pub template_locks: BTreeMap<String, TemplateLock>,
 }
 
 impl Config {

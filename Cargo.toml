@@ -16,6 +16,7 @@ spil-config = { path = "crates/spil-config" }
 spil-connectors = { path = "crates/spil-connectors" }
 spil-connector-sdk = { path = "crates/spil-connector-sdk" }
 spil-surface-sdk = { path = "crates/spil-surface-sdk" }
+spil-templates = { path = "crates/spil-templates" }
 spil-config-files = { path = "crates/spil-config-files" }
 spil-history = { path = "crates/spil-history" }
 spil-fetch = { path = "crates/spil-fetch" }
@@ -44,6 +45,7 @@ cpal = "0.18.2"
 chacha20poly1305 = "0.11.0"
 clap = { version = "4.6.10", features = ["derive"] }
 futures-util = { version = "0.3.34", features = ["sink"] }
+flate2 = "1.1.11"
 getrandom = { version = "0.4.4", features = ["std"] }
 git2 = { version = "0.22.0", default-features = false, features = ["vendored-libgit2"] }
 hmac = "0.13.0"
@@ -65,6 +67,7 @@ rovo = "0.4.21"
 rust-embed = { version = "8.14.0", features = ["deterministic-timestamps", "debug-embed", "mime-guess"] }
 rustls = "0.23.49"
 schemars = "1.2.3"
+semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.1.0"
 serde_json = "1.0.157"

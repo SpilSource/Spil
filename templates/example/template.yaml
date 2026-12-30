@@ -1,0 +1,10 @@
+name: example
+version: '1.0.0'
+connectors: {}
+inputs:
+  toggle_key:
+    type: string
+    default: mic
+  active_state:
+    type: state
+    default: mock.mic

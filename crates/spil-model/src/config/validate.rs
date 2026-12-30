@@ -14,6 +14,24 @@ impl Config {
     pub fn validate(&self) -> Result<(), Vec<ValidationError>> {
         let mut errors = self.validate_connectors().err().unwrap_or_default();
         self.check_keys(&mut errors);
+        if self.templates.keys().ne(self.template_locks.keys())
+            || self.templates.iter().any(|(name, link)| {
+                name.contains('.')
+                    || name.parse::<ProfileId>().is_err()
+                    || link.source.is_empty()
+                    || link.source.len() > 2048
+                    || link.source.contains(char::is_control)
+                    || !self
+                        .template_locks
+                        .get(name)
+                        .is_some_and(|pin| pin.matches(name))
+            })
+        {
+            errors.push(ValidationError {
+                location: "templates.yaml".into(),
+                kind: ValidationKind::TemplateLock,
+            });
+        }
         if let Err(issues) = self.surfaces.validate(self) {
             errors.extend(issues)
         }

@@ -8,7 +8,9 @@ use cap_std::fs::{Dir, OpenOptions};
 use crate::{Budget, Error, FILE_LIMIT, Files, invalid};
 
 const DIRS: [&str; 4] = ["buttons", "pages", "profiles", "connectors"];
-const ROOT_FILES: [&str; 4] = [
+const ROOT_FILES: [&str; 6] = [
+    "templates.yaml",
+    "spil.lock",
     "contexts.yaml",
     "machines.yaml",
     "app-aliases.yaml",

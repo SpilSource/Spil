@@ -40,7 +40,7 @@ export async function post(path: string, body: object = {}) {
   const timeout =
     path === 'audio/play'
       ? 105_000
-      : path === 'sources/plan' || path === 'sources/apply'
+      : path === 'sources/plan' || path === 'sources/apply' || path.startsWith('templates/')
         ? 40_000
         : upload
           ? 60_000

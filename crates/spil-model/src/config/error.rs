@@ -23,6 +23,10 @@ impl fmt::Display for Target {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ValidationKind {
+    #[error(
+        "templates.yaml requires matching names and namespaced, commit-pinned upstream snapshots in spil.lock"
+    )]
+    TemplateLock,
     #[error(transparent)]
     Surface(#[from] crate::surface::SurfaceLayoutError),
     #[error(transparent)]

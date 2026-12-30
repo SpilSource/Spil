@@ -1,0 +1,10 @@
+id: toggle
+label: Toggle
+active_when:
+  state: {input: active_state}
+  eq: true
+actions:
+  - connector: mock
+    action: toggle
+    params:
+      key: {input: toggle_key}

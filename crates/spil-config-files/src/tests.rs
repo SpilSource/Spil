@@ -20,6 +20,44 @@ fn config(value: Value) -> Config {
 }
 
 #[test]
+fn linked_templates_and_their_reviewed_pins_are_one_snapshot() {
+    let source = files(&[
+        (
+            "templates.yaml",
+            "desk:\n  source: github:org/project@stable\n  inputs: {room: kitchen}\n",
+        ),
+        (
+            "spil.lock",
+            "desk:\n  commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  upstream: {}\n",
+        ),
+    ]);
+    let parsed = parse(&source);
+    assert!(parsed.is_ok(), "{parsed:?}");
+    let after = parsed.unwrap();
+    let encoded = canonical(&after).unwrap();
+    assert_eq!(parse(&encoded).unwrap(), after);
+    assert_eq!(encoded.len(), 2);
+    assert!(
+        diff(&Config::default(), &after)
+            .iter()
+            .any(|c| c.path == "/template_locks/desk")
+    );
+    let mut broken = source.clone();
+    broken.remove("spil.lock");
+    assert!(parse(&broken).is_err());
+    broken.insert(
+        "spil.lock".into(),
+        b"desk: {commit: stable, upstream: {}}".to_vec(),
+    );
+    assert!(parse(&broken).is_err());
+    let temp = tempdir().unwrap();
+    for (path, bytes) in &encoded {
+        fs::write(temp.path().join(path), bytes).unwrap()
+    }
+    assert_eq!(read(temp.path()).unwrap(), encoded);
+}
+
+#[test]
 fn read_only_managed_files_verbatim_even_before_they_parse() {
     let temp = tempdir().unwrap();
     let root = temp.path().join("spil.d");

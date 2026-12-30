@@ -3,6 +3,7 @@ mod cli;
 mod config;
 mod hub;
 mod surface;
+mod templates;
 
 use anyhow::Result;
 use clap::Parser;
@@ -13,6 +14,7 @@ use cli::{Cli, Command};
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
+        Command::Templates(args) => templates::run(args, &cli.config_dir, &cli.security_dir)?,
         Command::Surface(command) => surface::run(command).await?,
         Command::Config(command) => config::run(command, &cli.config_dir, &cli.security_dir)?,
         Command::Assets(command) => {

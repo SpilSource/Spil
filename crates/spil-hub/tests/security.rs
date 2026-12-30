@@ -26,6 +26,7 @@ mod connectors;
 mod layout;
 mod manifests;
 mod sources;
+mod templates;
 
 const PASSWORD: &str = "correct horse battery staple";
 

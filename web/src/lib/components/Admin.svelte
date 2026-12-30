@@ -7,6 +7,7 @@
   import ConnectorPanel from './connectors/ConnectorPanel.svelte';
   import DeviceDialog from './DeviceDialog.svelte';
   import SurfaceToken from './SurfaceToken.svelte';
+  import TemplatePanel from './templates/TemplatePanel.svelte';
 
   let { session, exit }: { session: SessionInfo; exit: Snippet } = $props();
   const current = $derived(session.device?.id);
@@ -142,6 +143,7 @@
   <AssetSources />
   {#if session.secured && !session.insecure}
     <ConnectorPanel />
+    <TemplatePanel />
   {/if}
   <div class="devices" aria-busy={loading}>
     {#each list as device (device.id)}

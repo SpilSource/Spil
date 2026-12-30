@@ -1,4 +1,4 @@
-# Handoff: Milestone 8
+# Handoff: Milestone 9
 
 Read this first, then `docs/decisions.md` (why things are the way they are), `docs/followups.md` (known gaps) and `docs/design/asset-sources.md` (approved asset design).
 
@@ -34,7 +34,13 @@ Read this first, then `docs/decisions.md` (why things are the way they are), `do
 | `web/` | Svelte 5 + Vite + strict TS. Responsive Studio deck, WebSocket client, Vitest, Playwright and a strict gzipped JS+CSS budget below 250 KB. |
 | `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, codegen drift, Rust tests, six-target builds embedding one Vite artifact, frontend checks and Playwright. |
 
-## M8 review
+## M9 review
+
+[Templates](templates.md) share the CLI and HTTPS Admin plan/apply pipeline.
+`crates/spil-templates` owns Git transport, package validation, merge, effect
+review and export. The watcher only reads the local materialization. Check
+`templates/example/` for the smallest end-to-end template and `spil.lock`
+for a linked install's upstream baseline.
 
 The [quickstart](../README.md) covers all three binaries, the web UI, generation and checks.
 The [progress log](progress.md) records verification and implementation commits.
