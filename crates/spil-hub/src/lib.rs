@@ -39,6 +39,7 @@ pub fn app(state: AppState) -> axum::Router {
         .merge(connectors::routes())
         .merge(sources::routes())
         .with_state(state.clone())
+        .merge(config::mcp::routes(state.clone()))
         .merge(api);
     #[cfg(feature = "embed-web")]
     let router = router.fallback(web::serve);

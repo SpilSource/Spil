@@ -34,7 +34,11 @@ Read this first, then `docs/decisions.md` (why things are the way they are), `do
 | `web/` | Svelte 5 + Vite + strict TS. Responsive Studio deck, WebSocket client, Vitest, Playwright and a strict gzipped JS+CSS budget below 250 KB. |
 | `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, codegen drift, Rust tests, six-target builds embedding one Vite artifact, frontend checks and Playwright. |
 
-## M9 review
+## M10 review
+
+[MCP](mcp.md) uses `crates/spil-mcp` for SDK transport and typed dispatch,
+`spil-hub/src/security/mcp.rs` for scoped tokens and `spil-hub/src/config/mcp/`
+for short-lived proposals. Only the HTTPS admin decision handler can apply one.
 
 [Templates](templates.md) share the CLI and HTTPS Admin plan/apply pipeline.
 `crates/spil-templates` owns Git transport, package validation, merge, effect

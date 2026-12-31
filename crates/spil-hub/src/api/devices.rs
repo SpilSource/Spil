@@ -55,6 +55,27 @@ pub struct SurfaceTokenInfo {
     pub fingerprint: String,
 }
 
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct McpTokenRequest {
+    pub name: String,
+    pub scopes: Vec<Scope>,
+}
+
+#[derive(Serialize, TS)]
+pub struct McpTokenInfo {
+    pub id: String,
+    pub token: String,
+}
+
+impl std::fmt::Debug for McpTokenInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpTokenInfo")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Serialize, TS)]
 pub struct PairWindow {
     pub expires_at: i64,
@@ -96,6 +117,8 @@ pub(crate) fn export(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     LoginRequest::export_all(cfg)?;
     PairOptions::export_all(cfg)?;
     SurfaceTokenInfo::export_all(cfg)?;
+    McpTokenRequest::export_all(cfg)?;
+    McpTokenInfo::export_all(cfg)?;
     PairWindow::export_all(cfg)?;
     BrowserPair::export_all(cfg)?;
     DeviceUpdate::export_all(cfg)?;

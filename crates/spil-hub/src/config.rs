@@ -1,4 +1,5 @@
 //! A single configuration writer shared by the watcher and authenticated editor.
+pub(crate) mod mcp;
 mod templates;
 mod watch;
 
@@ -25,6 +26,7 @@ const INTERNAL: StatusCode = StatusCode::INTERNAL_SERVER_ERROR;
 
 #[derive(Debug)]
 pub(crate) struct Editor {
+    proposals: mcp::Proposals,
     pub(crate) grants: crate::session::Grants,
     pub(crate) connectors: Arc<crate::connectors::Registry>,
     pub(crate) scheduler: crate::layout::Scheduler,
@@ -69,6 +71,7 @@ struct ConfigTest {
 
 pub(crate) fn export(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     templates::export(cfg)?;
+    mcp::export(cfg)?;
     ConfigView::export_all(cfg)?;
     ConfigDraft::export_all(cfg)?;
     ConfigPlan::export_all(cfg)?;
@@ -92,6 +95,7 @@ impl AppState {
     pub fn with_config(mut self, root: &Path, private: &Path) -> Result<Self, Error> {
         let ws = Workspace::open(root, private)?;
         let editor = Arc::new(Editor {
+            proposals: Default::default(),
             grants: Default::default(),
             connectors: crate::connectors::Registry::new(&self),
             scheduler: Default::default(),

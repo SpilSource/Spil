@@ -1,5 +1,8 @@
 mod browser;
 mod devices;
+mod mcp;
+#[cfg(test)]
+mod mcp_tests;
 mod pairing;
 mod profile;
 mod transport;
@@ -241,6 +244,20 @@ impl HubSecurity {
         if matches!(path, "/agent" | "/pair" | "/connector" | "/surface") {
             return !self.insecure && !headers.contains_key(header::ORIGIN);
         }
+        if path == "/mcp" {
+            // HTTP/2 may supply only :authority. If both forms are present,
+            // neither may disagree with the configured HTTPS origin.
+            let mut hosts = headers.get_all(header::HOST).iter();
+            let host = hosts.next();
+            let authority = request.uri().authority();
+            return *request.method() == Method::POST
+                && self.mcp_transport(headers)
+                && (host.is_some() || authority.is_some())
+                && hosts.next().is_none()
+                && host.is_none_or(|v| v.as_bytes() == self.authority.as_bytes())
+                && authority.is_none_or(|a| a.as_str() == self.authority)
+                && request.uri().scheme_str().is_none_or(|s| s == "https");
+        }
         let authority = headers
             .get(header::HOST)
             .and_then(|v| v.to_str().ok())
@@ -286,6 +303,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/refresh", post(browser::refresh))
         .route("/api/devices", get(browser::list))
         .route("/api/surfaces/token", post(pairing::surface_token))
+        .route("/api/mcp/token", post(mcp::issue))
         .route("/api/agent/press", post(crate::layout::shortcut))
         .route("/surface", get(crate::session::external))
         .route("/api/devices/revoke", post(browser::revoke))
@@ -328,7 +346,7 @@ async fn ca(State(hub): State<AppState>) -> HttpResult<Response> {
 }
 
 pub(crate) async fn guard(State(hub): State<AppState>, request: Request, next: Next) -> Response {
-    let api = request.uri().path().starts_with("/api/");
+    let api = request.uri().path().starts_with("/api/") || request.uri().path() == "/mcp";
     let media = request.uri().path().starts_with("/assets/sha256/");
     let allowed = match &hub.security {
         Some(s) => s.allowed(&request),

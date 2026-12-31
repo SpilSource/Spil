@@ -25,6 +25,8 @@ mod config;
 mod connectors;
 mod layout;
 mod manifests;
+mod mcp;
+mod mcp_tokens;
 mod sources;
 mod templates;
 

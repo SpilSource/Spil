@@ -30,6 +30,17 @@ use render::Frame;
 pub(crate) use scheduler::Scheduler;
 use snapshot::Snapshot;
 
+pub(crate) async fn snapshot(
+    hub: &AppState,
+    config: &Config,
+) -> crate::security::HttpResult<Snapshot> {
+    let studio = hub
+        .subscribe()
+        .await
+        .ok_or(axum::http::StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(Snapshot::capture(hub, config, &studio.snapshot).await)
+}
+
 pub(crate) enum Change {
     Reset,
     Sheet(usize),

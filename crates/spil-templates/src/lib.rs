@@ -9,6 +9,11 @@ mod source;
 pub use api::*;
 pub use export::export;
 pub use merge::TemplateEffect;
+
+/// Review all executable steps of a full configuration proposal.
+pub fn config_effects(current: &Config, next: &Config) -> Vec<TemplateEffect> {
+    merge::effects(current, current, next, next)
+}
 use source::Source;
 use spil_config::{ConfigApply, ConfigDraft, Workspace};
 use spil_model::{

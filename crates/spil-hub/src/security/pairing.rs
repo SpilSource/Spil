@@ -15,7 +15,11 @@ use subtle::ConstantTimeEq;
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::{HttpResult, HubSecurity, TlsPeer, devices::now, internal};
+use super::{
+    HttpResult, HubSecurity, TlsPeer,
+    devices::{TokenKind, now},
+    internal,
+};
 use crate::{
     AppState,
     api::devices::{BrowserPair, PairOptions, PairWindow, SurfaceTokenInfo},
@@ -36,17 +40,13 @@ pub(super) async fn surface_token(
         return Err(StatusCode::BAD_REQUEST);
     }
     security.limit("surface.issue", 12).await?;
-    let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes).map_err(internal)?;
-    let token = SecretString::new(BASE64_URL_SAFE_NO_PAD.encode(bytes));
-    let digest = spil_pki::fingerprint(token.expose().as_bytes());
-    let id = security
+    let (id, token) = security
         .devices
-        .register(options, None, Some(digest))
+        .issue_token(options, TokenKind::Surface)
         .await?;
     Ok(Json(SurfaceTokenInfo {
         id,
-        token,
+        token: SecretString::new(token),
         fingerprint: security.fingerprint.clone(),
     }))
 }

@@ -127,7 +127,7 @@ impl Connector {
         }
     }
 
-    pub(crate) fn validate_call(&self, call: &Invoke) -> Result<(), ConnectorError> {
+    pub fn validate_call(&self, call: &Invoke) -> Result<(), ConnectorError> {
         match self {
             Self::Webhook { secrets, .. } => {
                 for (key, value) in &call.params {

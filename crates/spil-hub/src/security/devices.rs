@@ -1,6 +1,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::http::StatusCode;
+use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine};
 use spil_model::id::{ButtonId, ProfileId};
 use spil_protocol::Scope;
 use sqlx::{Sqlite, SqlitePool, Transaction};
@@ -29,15 +30,16 @@ fn surface(scopes: &[Scope], profiles: &[String], buttons: &[String]) -> bool {
         && buttons.iter().all(|s| s.parse::<ButtonId>().is_ok())
 }
 
+pub(super) fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.len() <= 96 && !name.contains(char::is_control)
+}
+
 impl PairOptions {
     pub(super) fn validate(&self, machines: &[String]) -> HttpResult<()> {
         let valid = if self.scopes == [Scope::Agent] {
             machines.contains(&self.name) && self.profiles.is_empty() && self.buttons.is_empty()
         } else {
-            !self.name.trim().is_empty()
-                && self.name.len() <= 96
-                && !self.name.contains(char::is_control)
-                && surface(&self.scopes, &self.profiles, &self.buttons)
+            valid_name(&self.name) && surface(&self.scopes, &self.profiles, &self.buttons)
         };
         valid.then_some(()).ok_or(StatusCode::BAD_REQUEST)
     }
@@ -55,6 +57,16 @@ impl PairOptions {
 pub(super) struct Devices {
     db: SqlitePool,
     changed: broadcast::Sender<String>,
+}
+
+pub(super) enum TokenKind {
+    Surface,
+    Mcp,
+}
+
+pub(super) enum McpLookup<'a> {
+    Digest(&'a str),
+    Device(&'a str),
 }
 
 pub(crate) struct Lease {
@@ -101,6 +113,9 @@ impl Devices {
             CREATE TABLE IF NOT EXISTS surface_tokens (
                 digest TEXT PRIMARY KEY NOT NULL, device TEXT NOT NULL UNIQUE REFERENCES devices(id)
             );
+            CREATE TABLE IF NOT EXISTS mcp_tokens (
+                digest TEXT PRIMARY KEY NOT NULL, device TEXT NOT NULL UNIQUE REFERENCES devices(id)
+            );
             CREATE UNIQUE INDEX IF NOT EXISTS active_machine ON devices(json_extract(info,'$.name'))
                 WHERE cert IS NOT NULL AND json_extract(info,'$.revoked') = 0;
             CREATE TABLE IF NOT EXISTS audit (
@@ -127,11 +142,24 @@ impl Devices {
         self.register(opts, cert, None).await
     }
 
-    pub(super) async fn register(
+    pub(super) async fn issue_token(
+        &self,
+        opts: PairOptions,
+        kind: TokenKind,
+    ) -> HttpResult<(String, String)> {
+        let mut bytes = [0; 32];
+        getrandom::fill(&mut bytes).map_err(internal)?;
+        let token = BASE64_URL_SAFE_NO_PAD.encode(bytes);
+        let digest = spil_pki::fingerprint(token.as_bytes());
+        let id = self.register(opts, None, Some((kind, digest))).await?;
+        Ok((id, token))
+    }
+
+    async fn register(
         &self,
         opts: PairOptions,
         cert: Option<String>,
-        digest: Option<String>,
+        token: Option<(TokenKind, String)>,
     ) -> HttpResult<String> {
         let id = Uuid::new_v4().to_string();
         let admin = opts.scopes.contains(&Scope::Admin);
@@ -163,25 +191,27 @@ impl Devices {
                     internal(e)
                 }
             })?;
-        if let Some(digest) = digest {
-            sqlx::query("INSERT INTO surface_tokens(digest,device) VALUES(?,?)")
+        let mut event = if admin {
+            "admin.login"
+        } else {
+            "pair.complete"
+        };
+        if let Some((kind, digest)) = token {
+            let insert = match kind {
+                TokenKind::Surface => "INSERT INTO surface_tokens(digest,device) VALUES(?,?)",
+                TokenKind::Mcp => {
+                    event = "mcp.issue";
+                    "INSERT INTO mcp_tokens(digest,device) VALUES(?,?)"
+                }
+            };
+            sqlx::query(insert)
                 .bind(digest)
                 .bind(&id)
                 .execute(&mut *tx)
                 .await
                 .map_err(internal)?;
         }
-        audit(
-            &mut tx,
-            if admin {
-                "admin.login"
-            } else {
-                "pair.complete"
-            },
-            &id,
-        )
-        .await
-        .map_err(internal)?;
+        audit(&mut tx, event, &id).await.map_err(internal)?;
         tx.commit().await.map_err(internal)?;
         Ok(id)
     }
@@ -233,6 +263,30 @@ impl Devices {
             return Err(StatusCode::FORBIDDEN);
         }
         Ok(lease)
+    }
+
+    pub(super) async fn mcp(&self, lookup: McpLookup<'_>) -> HttpResult<DeviceInfo> {
+        let (query, key) = match lookup {
+            McpLookup::Digest(digest) => (
+                "SELECT info FROM devices JOIN mcp_tokens ON device=id WHERE digest=?",
+                digest,
+            ),
+            McpLookup::Device(id) => (
+                "SELECT info FROM devices JOIN mcp_tokens ON device=id WHERE device=?",
+                id,
+            ),
+        };
+        let info: String = sqlx::query_scalar(query)
+            .bind(key)
+            .fetch_optional(&self.db)
+            .await
+            .map_err(internal)?
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let device: DeviceInfo = serde_json::from_str(&info).map_err(internal)?;
+        if device.revoked || !super::mcp::valid_scopes(&device.scopes) {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
+        Ok(device)
     }
 
     pub(super) async fn seen(

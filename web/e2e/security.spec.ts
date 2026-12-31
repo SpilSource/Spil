@@ -83,6 +83,73 @@ test.use({
   },
 });
 
+test('MCP edits stay pending until a tablet reviews each action', async ({
+  page,
+  origin,
+  request,
+}) => {
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await page.goto(`${origin}/?admin`);
+  await page.getByLabel('Password').fill(password);
+  await click('Sign in');
+  await page.getByText('MCP', { exact: true }).click();
+  await click('New MCP token');
+  await page.getByLabel('Client name').fill('Studio assistant');
+  await page.getByRole('checkbox', { name: /mcp:edit/ }).check();
+  await click('Generate token');
+  const token = await page.getByRole('dialog').locator('.token').innerText();
+  await click('Done');
+  await expect(page.getByRole('button', { name: 'Edit Studio assistant' })).toHaveCount(0);
+  const view = () =>
+    page.evaluate(async () => (await (await fetch('/api/config')).json()) as ConfigView);
+  const before = await view();
+  const config: Config = {
+    buttons: {
+      lamp: {
+        id: 'lamp',
+        label: 'Desk lamp',
+        actions: [{ connector: 'mock', action: 'toggle', params: { key: 'lamp' } }],
+      },
+    },
+    pages: { main: { id: 'main', placements: [{ button: 'lamp', at: { col: 0, row: 0 } }] } },
+    profiles: { desk: { id: 'desk', home: 'main' } },
+  };
+  const url = new URL(origin);
+  const submit = () =>
+    request.post(`https://127.0.0.1:${url.port}/mcp`, {
+      headers: {
+        Host: url.host,
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json, text/event-stream',
+        'MCP-Protocol-Version': '2025-11-25',
+      },
+      data: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'propose_config_change', arguments: { base: before.revision, config } },
+      },
+    });
+  const response = await submit();
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain('pending');
+  expect((await view()).revision).toBe(before.revision);
+  await click('Reload proposals');
+  await click('Review proposal');
+  await expect(page.getByRole('button', { name: 'Approve proposal' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: /Approve 1/ }).check();
+  await click('Approve proposal');
+  await expect(page.getByText('Proposal approved.')).toBeVisible();
+  expect((await view()).config.buttons?.lamp?.label).toBe('Desk lamp');
+  await click('Revoke Studio assistant');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Revoke/ })
+    .click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect((await submit()).status()).toBe(401);
+});
+
 test('tablet reviews, runs and undoes a reusable Studio control', async ({ page, origin }) => {
   await page.setViewportSize({ width: 820, height: 1180 });
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();

@@ -43,7 +43,7 @@ async fn admin(hub: &AppState, headers: &HeaderMap) -> HttpResult<String> {
     Ok(id)
 }
 
-fn status(error: TemplateError) -> StatusCode {
+pub(super) fn status(error: TemplateError) -> StatusCode {
     match error {
         TemplateError::Changed
         | TemplateError::Identity
@@ -80,7 +80,7 @@ async fn inspect(
         .map(Json)
 }
 
-async fn download(hub: &AppState, input: &TemplateRequest) -> HttpResult<Download> {
+pub(super) async fn download(hub: &AppState, input: &TemplateRequest) -> HttpResult<Download> {
     if hub.editor()?.active.borrow().id != input.base {
         return Err(StatusCode::CONFLICT);
     }

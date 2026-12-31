@@ -8,6 +8,7 @@
   import DeviceDialog from './DeviceDialog.svelte';
   import SurfaceToken from './SurfaceToken.svelte';
   import TemplatePanel from './templates/TemplatePanel.svelte';
+  import McpPanel from './mcp/McpPanel.svelte';
 
   let { session, exit }: { session: SessionInfo; exit: Snippet } = $props();
   const current = $derived(session.device?.id);
@@ -144,11 +145,13 @@
   {#if session.secured && !session.insecure}
     <ConnectorPanel />
     <TemplatePanel />
+    <McpPanel refresh={load} />
   {/if}
   <div class="devices" aria-busy={loading}>
     {#each list as device (device.id)}
       {@const agent = device.scopes.includes('agent')}
       {@const owner = device.scopes.includes('admin')}
+      {@const mcp = device.scopes.some((scope) => scope.startsWith('mcp:'))}
       <article class="panel stack" class:revoked={device.revoked}>
         <div class="row identity">
           <div class="icon">
@@ -164,7 +167,12 @@
           </div>
           <div class="name">
             <h2>{device.name}</h2>
-            <p>{owner ? 'Admin session' : agent ? 'Agent' : 'Browser'} · {device.id.slice(0, 8)}</p>
+            <p>
+              {owner ? 'Admin session' : agent ? 'Agent' : mcp ? 'MCP client' : 'Browser'} · {device.id.slice(
+                0,
+                8,
+              )}
+            </p>
           </div>
           {#if device.revoked}
             <span class="badge">Revoked</span>
@@ -178,7 +186,7 @@
           {/each}
         </div>
         <dl>
-          {#if !agent && !owner}
+          {#if !agent && !owner && !mcp}
             <dt>Profiles</dt>
             <dd>{device.profiles.join(', ') || 'All'}</dd>
             <dt>Buttons</dt>
@@ -197,7 +205,7 @@
         </dl>
         {#if !device.revoked && device.id !== current}
           <footer class="row">
-            {#if !agent && !owner}
+            {#if !agent && !owner && !mcp}
               <button
                 class="action"
                 aria-label="Edit {device.name}"

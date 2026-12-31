@@ -95,6 +95,18 @@ impl Link {
 }
 
 impl Registry {
+    pub(crate) fn extend_catalog(&self, keys: &mut Vec<StateKeyDecl>) {
+        for link in self.lock().values() {
+            keys.extend(link.keys().skip(50))
+        }
+    }
+
+    pub(crate) fn value(&self, path: &spil_protocol::StatePath) -> Option<StateValue> {
+        let links = self.lock();
+        let link = links.iter().find(|(id, _)| id.as_str() == path.source())?.1;
+        link.state.as_ref()?.get(path.key()).cloned()
+    }
+
     pub(crate) fn describe(
         &self,
         actions: &mut BTreeMap<String, Vec<ActionDecl>>,

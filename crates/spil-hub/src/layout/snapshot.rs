@@ -12,7 +12,7 @@ use super::navigation;
 use crate::{AppState, deck::Deck, security::HttpResult};
 
 #[derive(Clone, Default, PartialEq)]
-pub(super) struct Snapshot {
+pub(crate) struct Snapshot {
     pub values: BTreeMap<StatePath, StateValue>,
     groups: BTreeMap<String, (Arc<StateSnapshot>, u64)>,
     routes: crate::connectors::Routes,
@@ -98,7 +98,7 @@ impl Snapshot {
         .then_some(steps)
     }
 
-    pub(super) async fn invoke(
+    pub(crate) async fn invoke(
         &self,
         hub: &AppState,
         config: &Config,
