@@ -28,7 +28,7 @@ use tokio_tungstenite::{
 };
 
 use crate::{cli::Hub, credentials::Credentials};
-use assets::Assets;
+pub(crate) use assets::Assets;
 
 pub(crate) use pair::pair;
 
@@ -98,7 +98,7 @@ pub(crate) async fn run(
     hub: Connection,
     machine: String,
     obs: Option<SocketAddr>,
-) -> Result<()> {
+) -> Result<Option<crate::update::Verified>> {
     let core = agent.clone();
     let mut capabilities = spawn_blocking(move || {
         core.set_status(TrayStatus::Offline);
@@ -129,18 +129,26 @@ pub(crate) async fn run(
         poll: Arc::new(Semaphore::new(1)),
     };
     let stop = shutdown(agent.clone());
+    let updates = crate::update::monitor(workers.assets.as_deref(), &agent);
+    tokio::pin!(updates);
+    let mut first = true;
     tokio::pin!(stop);
     let mut backoff = INITIAL_BACKOFF;
     loop {
         let connection = tokio::select! {
-            result = &mut stop => return result,
+            result = &mut stop => return result.map(|()|None),
             result = timeout(Duration::from_secs(10), connect(&hub, &hello)) => result,
         };
         if let Ok(Ok(mut socket)) = connection {
             backoff = INITIAL_BACKOFF;
             status(&agent, TrayStatus::Connected).await?;
+            if first && workers.assets.is_some() {
+                crate::update::welcome();
+                first = false;
+            }
             let stopped = tokio::select! {
-                result = &mut stop => Some(result),
+                result = &mut stop => Some(result.map(|()|None)),
+                verified=&mut updates=>Some(Ok(Some(verified))),
                 _ = session::serve(&mut socket, &hello.kind, &workers) => None,
             };
             let _ = timeout(Duration::from_secs(1), socket.close(None)).await;
@@ -152,7 +160,7 @@ pub(crate) async fn run(
         // Never log a transport error: a peer may echo credentials or action data.
         eprintln!("Hub offline or session rejected; reconnecting in {backoff:?}");
         tokio::select! {
-            result = &mut stop => return result,
+            result = &mut stop => return result.map(|()|None),
             () = sleep(backoff) => {}
         }
         backoff = (backoff * 2).min(MAX_BACKOFF);

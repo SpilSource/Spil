@@ -9,6 +9,7 @@
   import SurfaceToken from './SurfaceToken.svelte';
   import TemplatePanel from './templates/TemplatePanel.svelte';
   import McpPanel from './mcp/McpPanel.svelte';
+  import Updates from './updates/Updates.svelte';
 
   let { session, exit }: { session: SessionInfo; exit: Snippet } = $props();
   const current = $derived(session.device?.id);
@@ -146,6 +147,7 @@
     <ConnectorPanel />
     <TemplatePanel />
     <McpPanel refresh={load} />
+    <Updates devices={list} />
   {/if}
   <div class="devices" aria-busy={loading}>
     {#each list as device (device.id)}

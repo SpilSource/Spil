@@ -22,6 +22,7 @@ const CACHE_BYTES: usize = 128 * 1024 * 1024;
 const MANIFEST_BYTES: usize = 256 * 1024;
 
 pub(crate) struct Assets {
+    pub(crate) attempt: std::path::PathBuf,
     client: Client,
     authority: String,
     cache: Arc<Mutex<SoundCache>>,
@@ -44,6 +45,7 @@ impl Assets {
             .timeout(Duration::from_secs(10))
             .build()?;
         Ok(Self {
+            attempt: dir.join("update-attempt"),
             client,
             authority: hub.address.clone(),
             cache: Arc::new(Mutex::new(SoundCache::open(dir, CACHE_BYTES)?)),
@@ -54,7 +56,7 @@ impl Assets {
         self.cache.lock().map_or(0, |cache| cache.bytes())
     }
 
-    fn get(&self, path: &str) -> reqwest::RequestBuilder {
+    pub(crate) fn get(&self, path: &str) -> reqwest::RequestBuilder {
         self.client
             .get(format!("https://{}{path}", self.authority))
             .header(header::HOST, &self.authority)

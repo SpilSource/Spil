@@ -55,7 +55,7 @@ impl PairOptions {
 }
 
 pub(super) struct Devices {
-    db: SqlitePool,
+    pub(super) db: SqlitePool,
     changed: broadcast::Sender<String>,
 }
 
@@ -94,7 +94,7 @@ impl Lease {
 
 type Tx<'a> = Transaction<'a, Sqlite>;
 
-async fn audit(tx: &mut Tx<'_>, event: &str, device: &str) -> Result<(), sqlx::Error> {
+pub(super) async fn audit(tx: &mut Tx<'_>, event: &str, device: &str) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO audit(at,event,device) VALUES (unixepoch(),?,?)")
         .bind(event)
         .bind(device)
@@ -122,6 +122,7 @@ impl Devices {
                 id INTEGER PRIMARY KEY, at INTEGER NOT NULL, event TEXT NOT NULL, device TEXT NOT NULL
             );"
         ).execute(&db).await?;
+        sqlx::raw_sql(super::updates::SCHEMA).execute(&db).await?;
         Ok(Self {
             db,
             changed: broadcast::Sender::new(128),

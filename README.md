@@ -1,6 +1,7 @@
 # Spil
 
-Spil is a self-hosted control deck for browsers and PCs. **Milestone 10** adds
+Spil is a self-hosted control deck for browsers and PCs. **Milestone 11** adds
+[signed agent updates and packaged installs](docs/distribution.md). Connect
 [MCP clients](docs/mcp.md) with scoped tools and human approval for changes.
 Share [Git templates](docs/templates.md) with typed inputs, action review and profile export.
 Control it with

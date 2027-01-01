@@ -1,0 +1,37 @@
+# pin.py supplies the reviewed release variables above this line for publication.
+pkgname=spil-agent
+_version=${SPIL_VERSION:?Run packaging/aur/pin.py first}
+pkgver=${_version//-/_}
+pkgrel=1
+pkgdesc='Desktop agent for the Spil control deck'
+arch=('x86_64' 'aarch64')
+url='https://github.com/SpilSource/Spil'
+depends=('alsa-lib' 'glibc' 'gcc-libs' 'libpipewire' 'systemd' 'wayland')
+makedepends=('cargo' 'clang' 'cmake' 'pkgconf')
+optdepends=(
+    'pipewire>=1.6: Spil Mic and pw-dump'
+    'wireplumber: audio routing and wpctl'
+    'libpulse: pactl volume control'
+    'playerctl: media keys'
+    'hyprland: focus and workspace detection'
+    'wtype: Wayland typing'
+    'libnotify: desktop notifications'
+)
+source=("$pkgname-$_version.tar.gz::$url/archive/refs/tags/v$_version.tar.gz")
+sha256sums=("${SPIL_SOURCE_SHA256:?Missing release checksum}")
+
+build() {
+    cd "Spil-$_version"
+    export SPIL_UPDATE_PUBLIC_KEY="${SPIL_UPDATE_PUBLIC_KEY:?Missing update public key}"
+    cargo build --release --locked --target "$CARCH-unknown-linux-gnu" -p spil-agent
+}
+
+package() {
+    cd "Spil-$_version"
+    install -Dm755 "target/$CARCH-unknown-linux-gnu/release/spil-agent" "$pkgdir/usr/bin/spil-agent"
+    install -Dm644 crates/spil-platform-linux/90-spil.conf "$pkgdir/usr/share/$pkgname/90-spil.conf"
+    install -Dm644 docs/{distribution,audio-platforms,pairing,agent-startup}.md -t "$pkgdir/usr/share/doc/$pkgname"
+    install -d "$pkgdir/usr/lib/systemd/user"
+    sed 's|%h/.local/bin/spil-agent|/usr/bin/spil-agent|' packaging/linux/spil-agent@.service \
+        > "$pkgdir/usr/lib/systemd/user/spil-agent@.service"
+}

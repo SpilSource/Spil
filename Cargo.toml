@@ -9,6 +9,8 @@ rust-version = "1.94"
 publish = false
 
 [workspace.dependencies]
+spil-update = { path = "crates/spil-update" }
+aws-lc-rs = "1.20.0"
 spil-mcp = { path = "crates/spil-mcp" }
 rmcp = { version = "=3.17.1", default-features = false, features = ["transport-streamable-http-server"] }
 spil-agent-core = { path = "crates/spil-agent-core" }

@@ -29,6 +29,7 @@ mod mcp;
 mod mcp_tokens;
 mod sources;
 mod templates;
+mod updates;
 
 const PASSWORD: &str = "correct horse battery staple";
 

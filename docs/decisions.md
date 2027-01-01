@@ -25,7 +25,7 @@ All dependencies are pinned to the latest release as of 2026-12-17.
 
 - **Browser sessions use `session-guard`** from M3: rotating opaque tokens, reuse detection, step-up. It has no SQLite store, so the hub implements its store trait on its own SQLite database. IP and geo risk signals are noise on a LAN, so they run in Shadow mode or are turned off. Agents authenticate with mTLS. MCP clients use scoped bearer tokens and skip session-guard via `bypass_when`.
 - **Post-quantum by default where it is available now:**
-  - **Update signatures (M11):** Minisign with **SLH-DSA-SHA2-128s**. CI signs with the `minisign` crate; agents verify with `minisign-verify` (no dependencies). SLH-DSA is hash-based, so we use it alone rather than as a hybrid with a classical signature.
+  - **Update signatures (M11):** Ed25519 as specified by the build contract. The original SLH-DSA proposal is superseded. Use the existing maintained AWS-LC implementation (`aws-lc-rs` 1.20.0) and a versioned [signed manifest](distribution.md). The public key is part of the build, never supplied by a mirror. A missing key disables updates. Agent handshake v1 remains compatible with the previous release. Notify is the default, approvals bind to an artifact digest and changing policy clears them.
   - **TLS:** rustls with the aws-lc-rs provider, preferring **X25519MLKEM768** hybrid key exchange.
   - **Certificates:** Ed25519 for now. Authentication cannot be harvested now and broken later, so it is less urgent. We move to ML-DSA once rustls supports it.
   - **Pairing:** SPAKE2 runs inside the post-quantum TLS channel and is bound to it with the TLS exporter and the certificate fingerprint.

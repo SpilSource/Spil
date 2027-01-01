@@ -1,0 +1,14 @@
+[Unit]
+Description=Spil desktop agent for %i
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=exec
+ExitType=cgroup
+ExecStart=%h/.local/bin/spil-agent run --machine %i --paired
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=graphical-session.target

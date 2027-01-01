@@ -1,0 +1,30 @@
+services:
+  hub:
+    image: ${SPIL_HUB_IMAGE:-spil-hub:local}
+    network_mode: host
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      # Forward from the launching shell for first start only.
+      - SPIL_ADMIN_PASSWORD
+    command:
+      - --bind
+      - "${SPIL_BIND:?Set SPIL_BIND to a LAN IP and port}"
+      - --origin
+      - "${SPIL_ORIGIN:-https://spil.local:7420}"
+      - --pc-members
+      - "${SPIL_PC_MEMBERS:-desk-linux,desk-windows}"
+      - --database
+      - /var/lib/spil/spil.db
+      - --security-dir
+      - /var/lib/spil/spil.private
+      - --config-dir
+      - /var/lib/spil-config
+    volumes:
+      - state:/var/lib/spil
+      - config:/var/lib/spil-config
+
+volumes:
+  state:
+  config:

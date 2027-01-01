@@ -1,4 +1,4 @@
-# Handoff: Milestone 9
+# Handoff: Milestone 11
 
 Read this first, then `docs/decisions.md` (why things are the way they are), `docs/followups.md` (known gaps) and `docs/design/asset-sources.md` (approved asset design).
 
@@ -33,6 +33,14 @@ Read this first, then `docs/decisions.md` (why things are the way they are), `do
 | `xtask` | `cargo +stable xtask codegen [--check]` generates and verifies the TS contracts and JSON Schemas. |
 | `web/` | Svelte 5 + Vite + strict TS. Responsive Studio deck, WebSocket client, Vitest, Playwright and a strict gzipped JS+CSS budget below 250 KB. |
 | `.github/workflows/ci.yml` | fmt, clippy `-D warnings`, codegen drift, Rust tests, six-target builds embedding one Vite artifact, frontend checks and Playwright. |
+
+## M11 review
+
+[Distribution](distribution.md) covers release signing, packaging and rollout.
+`spil-update` owns the signed format and offline signer; `security/updates.rs`
+and `spil-agent/src/update/` implement mirroring and supervised replacement.
+Run `python3 scripts/test-mirror.py` before a release, then rebuild with the
+release public key. The smoke test compiles a disposable verification key.
 
 ## M10 review
 

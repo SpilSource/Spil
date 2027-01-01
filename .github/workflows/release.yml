@@ -1,0 +1,190 @@
+name: Signed release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+env:
+  SPIL_UPDATE_PUBLIC_KEY: ${{ vars.SPIL_UPDATE_PUBLIC_KEY }}
+  CARGO_BUILD_JOBS: 4
+  RUSTFLAGS: -D warnings
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      image: ${{ steps.version.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          python3 - <<'PY'
+          import base64, os, tomllib
+          with open('Cargo.toml', 'rb') as f:
+              version = tomllib.load(f)['workspace']['package']['version']
+          if os.environ['GITHUB_REF_NAME'] != 'v' + version:
+              raise SystemExit('Release tag must match the Cargo workspace version')
+          if len(base64.b64decode(os.environ['SPIL_UPDATE_PUBLIC_KEY'], validate=True)) != 32:
+              raise SystemExit('Configure the SPIL_UPDATE_PUBLIC_KEY repository variable')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              print('version=' + version, file=f)
+              print('image=ghcr.io/' + os.environ['GITHUB_REPOSITORY'].lower(), file=f)
+          PY
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web test
+      - run: pnpm --dir web build
+      - run: python3 packaging/check.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deck
+          path: web/dist
+          if-no-files-found: error
+  binaries:
+    needs: prepare
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-latest, target: linux-x86_64, triple: x86_64-unknown-linux-gnu }
+          - { runner: ubuntu-24.04-arm, target: linux-aarch64, triple: aarch64-unknown-linux-gnu }
+          - { runner: windows-latest, target: windows-x86_64, triple: x86_64-pc-windows-msvc }
+          - { runner: windows-11-arm, target: windows-aarch64, triple: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+      TRIPLE: ${{ matrix.triple }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: deck
+          path: web/dist
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev pkg-config
+      - run: rustup target add ${{ matrix.triple }}
+      - run: cargo test --locked --workspace --features spil-hub/embed-web --target ${{ matrix.triple }}
+      - run: cargo build --locked --release --features spil-hub/embed-web -p spil-agent -p spil-hub -p spil-cli --target ${{ matrix.triple }}
+      - shell: bash
+        run: |
+          mkdir out
+          suffix=''
+          if [[ $TARGET == windows-* ]]; then suffix='.exe'; fi
+          for name in spil-agent spil-hub spil; do
+            cp "target/$TRIPLE/release/$name$suffix" "out/$name-$TARGET$suffix"
+          done
+      - if: runner.os == 'Linux'
+        run: python3 packaging/linux/tarball.py "$VERSION" "$TRIPLE" "target/$TRIPLE/release/spil-agent" out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.target }}
+          path: out
+          if-no-files-found: error
+  installers:
+    needs: [prepare, binaries]
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-windows-*
+          merge-multiple: true
+          path: bin
+      - shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { choco install innosetup -y --no-progress }
+          New-Item -ItemType Directory out
+          foreach ($arch in @('x86_64', 'aarch64')) {
+            $agent = Resolve-Path "bin/spil-agent-windows-$arch.exe"
+            & $compiler "/DVersion=$env:VERSION" "/DTarget=$arch-pc-windows-msvc" "/DAgent=$agent" "/O$PWD\out" packaging/windows/spil-agent.iss
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-installers
+          path: out
+          if-no-files-found: error
+  publish:
+    runs-on: ubuntu-latest
+    needs: [prepare, binaries, installers]
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      IMAGE: ${{ needs.prepare.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: out
+      - run: cargo build --release --locked -p spil-update --bin spil-sign
+      - name: Pin the AUR recipe to the tagged source
+        run: |
+          curl --fail --location --proto '=https' --retry 3 "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/v$VERSION.tar.gz" -o source.tar.gz
+          mkdir source expected
+          tar xzf source.tar.gz --strip-components=1 -C source
+          git archive HEAD | tar xf - -C expected
+          diff -qr expected source
+          python3 packaging/aur/pin.py "$VERSION" source.tar.gz "$(sha256sum source.tar.gz | cut -d' ' -f1)" out
+      - name: Sign and verify each artifact
+        env:
+          SPIL_UPDATE_SIGNING_KEY: ${{ secrets.SPIL_UPDATE_SIGNING_KEY }}
+        run: |
+          for path in out/*; do
+            file=${path##*/}
+            case "$file" in
+              spil-agent-*.tar.gz|*setup*.exe|*PKGBUILD*) kind=package ;;
+              spil-agent-*) kind=agent ;;
+              spil-hub-*) kind=hub ;;
+              *) kind=package ;;
+            esac
+            case "$file" in
+              *linux-x86_64*|*x86_64-unknown-linux-gnu*) target=linux-x86_64 ;;
+              *linux-aarch64*|*aarch64-unknown-linux-gnu*) target=linux-aarch64 ;;
+              *windows-x86_64*|*x86_64-pc-windows-msvc*) target=windows-x86_64 ;;
+              *windows-aarch64*|*aarch64-pc-windows-msvc*) target=windows-aarch64 ;;
+              *) target=source ;;
+            esac
+            target/release/spil-sign sign --version "$VERSION" --target "$target" --kind "$kind" "$path" > "$path.json"
+            target/release/spil-sign verify "$path.json" "$path"
+          done
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        id: image
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          build-args: SPIL_UPDATE_PUBLIC_KEY=${{ env.SPIL_UPDATE_PUBLIC_KEY }}
+      - name: Sign image by digest
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          SPIL_UPDATE_SIGNING_KEY: ${{ secrets.SPIL_UPDATE_SIGNING_KEY }}
+        run: |
+          printf '%s@%s\n' "$IMAGE" "$DIGEST" > out/hub-image.txt
+          target/release/spil-sign sign --version "$VERSION" --target linux-x86_64 --kind image out/hub-image.txt > out/hub-image.txt.json
+          target/release/spil-sign verify out/hub-image.txt.json out/hub-image.txt
+      - name: Publish only after every signature verifies
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes out/*

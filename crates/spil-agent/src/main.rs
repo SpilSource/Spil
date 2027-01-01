@@ -5,6 +5,7 @@ mod credentials;
 mod host;
 mod press;
 mod shortcuts;
+mod update;
 
 use std::time::Duration;
 
@@ -95,7 +96,9 @@ fn main() -> Result<()> {
             let result = runtime.block_on(client::run(agent, hub, args.machine, args.obs));
             // Give the core's 20 s shell timeout a chance to reap an in-flight child.
             runtime.shutdown_timeout(Duration::from_secs(25));
-            result?;
+            if let Some(update) = result? {
+                update.install()?;
+            }
         }
     }
     Ok(())

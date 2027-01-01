@@ -220,6 +220,19 @@ impl Agent {
         let _ = self.0.platform.tray().set_status(status);
     }
 
+    pub fn update_available(&self, version: &str) {
+        let message = format!("Spil {version} is available. Review it in hub administration.");
+        if self
+            .0
+            .platform
+            .notify()
+            .notify("Spil update", &message)
+            .is_err()
+        {
+            eprintln!("{message}");
+        }
+    }
+
     pub fn shutdown_requested(&self) -> bool {
         self.0.policy.shutdown_requested()
     }

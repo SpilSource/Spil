@@ -52,6 +52,7 @@ pub fn export_typescript(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> 
     api::audio::export(cfg)?;
     config::export(cfg)?;
     connectors::export(cfg)?;
+    security::updates::export(cfg)?;
     sources::export(cfg)?;
     api::devices::export(cfg)
 }

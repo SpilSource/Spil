@@ -11,6 +11,7 @@ name = "spil-agent"
 path = "src/main.rs"
 
 [dependencies]
+spil-update.workspace = true
 spil-agent-core.workspace = true
 spil-connectors.workspace = true
 spil-discovery.workspace = true

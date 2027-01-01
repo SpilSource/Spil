@@ -6,6 +6,7 @@ mod mcp_tests;
 mod pairing;
 mod profile;
 mod transport;
+pub(crate) mod updates;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
@@ -231,7 +232,19 @@ impl HubSecurity {
         }
         // Pinned agent traffic may use the discovered IP rather than the
         // browser origin. Only enable the exception for actual mTLS clients.
+        if matches!(path, "/api/agent/update" | "/api/agent/update/download") {
+            return *request.method() == Method::GET
+                && !self.insecure
+                && request
+                    .extensions()
+                    .get::<TlsPeer>()
+                    .is_some_and(|p| p.fingerprint.is_some())
+                && !headers.contains_key(header::COOKIE)
+                && !headers.contains_key(header::ORIGIN)
+                && !headers.contains_key(header::AUTHORIZATION);
+        }
         if (path == "/api/agent/assets" || path.starts_with("/assets/sha256/"))
+            && !self.insecure
             && request
                 .extensions()
                 .get::<TlsPeer>()
@@ -325,6 +338,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/ca-qr.svg", get(profile::qr))
         .route("/pair", get(pairing::agent))
         .layer(DefaultBodyLimit::max(64 * 1024))
+        .merge(updates::routes())
 }
 
 async fn ca(State(hub): State<AppState>) -> HttpResult<Response> {
